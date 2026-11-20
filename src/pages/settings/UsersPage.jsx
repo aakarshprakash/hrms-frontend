@@ -7,6 +7,7 @@ import { employeeApi } from '@/lib/api/employees'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import ResetPasswordModal from '@/components/users/ResetPasswordModal'
 import {
   PageHeader, Card, Button, IconButton, Modal, Field, Input, Select, Toggle, Tabs,
   StatusPill, EmptyState, ErrorBanner, Pagination, Table, Avatar,
@@ -59,6 +60,7 @@ export default function UsersPage() {
   const [page, setPage] = useState(1)
   const [modal, setModal] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [resetFor, setResetFor] = useState(null)
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['users', page, search, filterType, filterRole, filterBranch, filterStatus],
@@ -138,6 +140,7 @@ export default function UsersPage() {
       key: 'actions', label: '', align: 'right', render: (u) => (
         <div className="flex justify-end gap-0.5">
           <IconButton icon={Pencil} label="Edit" tone="primary" onClick={() => setModal({ mode: 'edit', user: u })} />
+          {u.id !== me?.id && <IconButton icon={KeyRound} label="Reset password" tone="primary" onClick={() => setResetFor(u)} />}
           {u.id !== me?.id && <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setConfirmDelete(u)} />}
         </div>
       ),
@@ -194,6 +197,10 @@ export default function UsersPage() {
       {modal && (
         <UserModal mode={modal.mode} user={modal.user} roleOptions={roleOptions} branches={branches}
           canPickAnyBranch={isCompanyAdmin} onClose={() => setModal(null)} />
+      )}
+
+      {resetFor && (
+        <ResetPasswordModal target={{ kind: 'user', id: resetFor.id, name: resetFor.name, email: resetFor.email, hasLogin: true }} onClose={() => setResetFor(null)} />
       )}
 
       {confirmDelete && (
@@ -290,8 +297,8 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
           <Field label="Full name" required><Input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
           <Field label="Email" required><Input required type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
           <Field label="Mobile" hint="Used for SMS / WhatsApp alerts"><Input value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
-          <Field label={isEdit ? 'Reset password' : 'Temporary password'} required={!isEdit}
-            hint={isEdit ? 'Leave blank to keep. A reset signs them out everywhere.' : 'They will be asked to change it at first sign-in.'}>
+          <Field label={isEdit ? 'Set a new password' : 'Temporary password'} required={!isEdit}
+            hint={isEdit ? 'Leave blank to keep. For a quick reset use the key button on the list.' : 'They will be asked to change it at first sign-in.'}>
             <div className="relative">
               <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input required={!isEdit} type="password" minLength={8} className="pl-9" value={form.password}

@@ -5,12 +5,13 @@ import {
   ArrowLeft, Pencil, UserX, Upload, FileText, X, Camera,
   Mail, Phone, Landmark, PhoneCall, User, Briefcase,
   Building2, CalendarDays, Wallet, FolderOpen, Clock, StickyNote,
-  Users as UsersIcon,
+  Users as UsersIcon, KeyRound, UserPlus,
 } from 'lucide-react'
 import { employeeApi, openEmployeeDocument } from '@/lib/api/employees'
 import { attendanceApi } from '@/lib/api/attendance'
 import { leaveApi } from '@/lib/api/leaves'
 import { MyDetailsModal } from '@/components/employees/MyDetailsModal'
+import ResetPasswordModal from '@/components/users/ResetPasswordModal'
 import { payrollApi, salaryApi, openPayslipPdf } from '@/lib/api/payroll'
 import { shiftApi } from '@/lib/api/shifts'
 import { useAuthStore } from '@/store/authStore'
@@ -58,6 +59,7 @@ export default function EmployeeDetailPage() {
   const [uploading, setUploading] = useState(false)
   const [shiftModalOpen, setShiftModalOpen] = useState(false)
   const [editingMine, setEditingMine] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const [now] = useState(() => Date.now()) // for tenure; fixed per visit
   const avatarInputRef = useRef(null)
 
@@ -174,14 +176,24 @@ export default function EmployeeDetailPage() {
             <Pencil size={13} /> Update my details
           </button>
         )}
-        {canManageEmployees && (
-          <div className="flex gap-2">
+        {(canManageEmployees || (can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id)) && (
+          <div className="flex flex-wrap gap-2">
+            {can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id && (
+              <button
+                onClick={() => setResetting(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              >
+                {emp.user_id ? <><KeyRound size={13} /> Reset password</> : <><UserPlus size={13} /> Create login</>}
+              </button>
+            )}
+            {canManageEmployees && (
             <Link
               to={`/employees/${emp.id}/edit`}
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-[14px] font-semibold text-white shadow-xs transition-all hover:bg-blue-700 active:scale-[0.98]"
             >
               <Pencil size={13} /> Edit Profile
             </Link>
+            )}
             {canManageEmployees && emp.status !== 'terminated' && (
               <button
                 onClick={() => { if (window.confirm(`Terminate ${emp.first_name} ${emp.last_name}? Their status will be set to terminated.`)) terminateMutation.mutate() }}
@@ -196,6 +208,11 @@ export default function EmployeeDetailPage() {
       </div>
 
       {editingMine && <MyDetailsModal employee={emp} onClose={() => setEditingMine(false)} />}
+      {resetting && (
+        <ResetPasswordModal
+          target={{ kind: 'employee', id: emp.id, name: `${emp.first_name} ${emp.last_name ?? ''}`.trim(), email: emp.email, hasLogin: !!emp.user_id }}
+          onClose={() => setResetting(false)} />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         {/* ══ Left: profile sidebar ══════════════════════ */}

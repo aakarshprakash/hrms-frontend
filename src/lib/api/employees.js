@@ -6,6 +6,7 @@ export const employeeApi = {
   create: (data) => api.post('/employees', data),
   update: (id, data) => api.put(`/employees/${id}`, data),
   terminate: (id) => api.delete(`/employees/${id}`),
+  resetPassword: (id, data) => api.post(`/employees/${id}/reset-password`, data),
   codeSettings: () => api.get('/employees/code-settings'),
   updateCodeSettings: (data) => api.put('/employees/code-settings', data),
 

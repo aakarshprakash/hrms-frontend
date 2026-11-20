@@ -5,6 +5,7 @@ export const userApi = {
   create: (data) => api.post('/users', data),
   update: (id, data) => api.put(`/users/${id}`, data),
   remove: (id) => api.delete(`/users/${id}`),
+  resetPassword: (id, data) => api.post(`/users/${id}/reset-password`, data),
   roles: () => api.get('/roles'),
 }
 
