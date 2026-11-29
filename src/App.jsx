@@ -49,7 +49,7 @@ import BranchesPage from '@/pages/settings/BranchesPage'
 import CertificatesPage from '@/pages/certificates/CertificatesPage'
 import UsersPage from '@/pages/settings/UsersPage'
 import RolesPage from '@/pages/settings/RolesPage'
-import BiometricSettingsPage from '@/pages/settings/BiometricSettingsPage'
+const BiometricSettingsPage = lazyPage(() => import('@/pages/settings/BiometricSettingsPage'))
 import TeamAttendancePage from '@/pages/attendance/TeamAttendancePage'
 const AiInsightsPage = lazyPage(() => import('@/pages/AiInsightsPage'))
 const TemplateBuilderPage = lazyPage(() => import('@/pages/certificates/TemplateBuilderPage'))
@@ -70,6 +70,7 @@ import WorkspaceMailPage from '@/pages/settings/WorkspaceMailPage'
 import AccountNotificationsPage from '@/pages/auth/AccountNotificationsPage'
 const KioskPage = lazyPage(() => import('@/pages/kiosk/KioskPage'))
 const KioskDevicesPage = lazyPage(() => import('@/pages/settings/KioskDevicesPage'))
+const PayrollGroupsPage = lazyPage(() => import('@/pages/payroll/PayrollGroupsPage'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -159,6 +160,7 @@ export default function App() {
               <Route path="/payroll" element={<RequireFeature feature="payroll"><PayrollDashboardPage /></RequireFeature>} />
               <Route path="/payroll/runs" element={<RequireFeature feature="payroll"><PayrollRunPage /></RequireFeature>} />
               <Route path="/payroll/runs/:id" element={<RequireFeature feature="payroll"><PayrollRunDetailPage /></RequireFeature>} />
+              <Route path="/payroll/groups" element={<RequireFeature feature="payroll"><PayrollGroupsPage /></RequireFeature>} />
               <Route path="/payroll/payslips" element={<RequireFeature feature="payroll"><PayslipPage /></RequireFeature>} />
               <Route path="/payroll/settings" element={<RequireFeature feature="payroll"><PayrollSettingsPage /></RequireFeature>} />
               <Route path="/payroll/compliance" element={<RequireFeature feature="statutory"><CompliancePage /></RequireFeature>} />

@@ -11,7 +11,11 @@ export default function ConfirmDialog({
   isPending = false,
   onConfirm,
   onCancel,
+  error,
+  children,
 }) {
+  // The server's reason when the action failed ("A paid payroll run can't be deleted…").
+  const errorText = error ? (error.response?.data?.message ?? error.message ?? 'Something went wrong. Please try again.') : null
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onCancel} />
@@ -29,6 +33,10 @@ export default function ConfirmDialog({
 
         <div className="px-5 py-4">
           <p className="text-sm text-slate-600">{message}</p>
+          {children}
+          {errorText && (
+            <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{errorText}</p>
+          )}
         </div>
 
         <div className="flex justify-end gap-3 border-t px-5 py-4">
