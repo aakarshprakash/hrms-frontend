@@ -53,13 +53,14 @@ export const SECTIONS = [
         ],
       },
       {
-        label: 'Shifts & Rules', icon: CalendarClock, group: true, prefix: ['/shifts', '/settings/shifts', '/settings/biometric', '/settings/geofence'],
+        label: 'Shifts & Rules', icon: CalendarClock, group: true, prefix: ['/shifts', '/settings/shifts', '/settings/biometric', '/settings/geofence', '/settings/punch-devices'],
         children: [
           { to: '/shifts/roster', label: 'Shift Roster', perms: ['attendance.view', 'shifts.manage'], feature: 'shifts' },
           { to: '/shifts/swaps', label: 'Shift Swaps', feature: 'shifts' },
           { to: '/shifts/holidays', label: 'Holidays' },
           { to: '/settings/shifts', label: 'Shifts', perms: ['shifts.manage'] },
           { to: '/settings/geofence', label: 'Geo-fencing', perms: ['settings.manage'], feature: 'geofence' },
+          { to: '/settings/punch-devices', label: 'Shop Punch Devices', perms: ['settings.manage', 'attendance.manage'] },
           { to: '/settings/biometric', label: 'Biometric Devices', perms: ['settings.manage'], feature: 'biometric' },
         ],
       },
@@ -95,7 +96,7 @@ export const SECTIONS = [
         children: [
           { to: '/payroll/payslips', label: 'My Payslips' },
           { to: '/payroll/tax-declaration', label: 'Tax Declaration' },
-          { to: '/payroll/loans', label: 'My Loans' },
+          { to: '/payroll/loans', label: 'Salary Advance & Loans' },
         ],
       },
       { to: '/certificates', icon: Award, label: 'Letters & Certificates', feature: 'certificates' },

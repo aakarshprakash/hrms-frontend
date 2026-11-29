@@ -36,3 +36,14 @@ export const attendanceApi = {
   unmatchedCodes: (params) => api.get('/raw-punches/unmatched-codes', { params }),
   mapDeviceCode: (employeeId, data) => api.post(`/employees/${employeeId}/map-device-code`, data),
 }
+
+/** Shop punch devices (shared phone / tablet at the counter) and punch PINs. */
+export const kioskAdminApi = {
+  list: () => api.get('/kiosk-devices'),
+  create: (data) => api.post('/kiosk-devices', data),
+  newCode: (id) => api.post(`/kiosk-devices/${id}/code`),
+  remove: (id) => api.delete(`/kiosk-devices/${id}`),
+  myPin: () => api.get('/me/kiosk-pin'),
+  setMyPin: (data) => api.put('/me/kiosk-pin', data),
+  setEmployeePin: (employeeId, pin) => api.put(`/employees/${employeeId}/kiosk-pin`, { pin }),
+}

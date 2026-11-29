@@ -10,6 +10,7 @@ import {
   PageHeader, Card, Button, StatCard, Table, StatusPill, EmptyState, Modal, Field, Input, Select, Textarea, ErrorBanner, Tabs,
 } from '@/components/ui/kit'
 import EmployeePicker from '@/components/ui/EmployeePicker'
+import AdvanceRequests from '@/components/payroll/AdvanceRequests'
 
 const STATE = { active: ['blue', 'Recovering'], settled: ['green', 'Settled'], cancelled: ['slate', 'Cancelled'] }
 const METHOD = { payroll: 'Payroll', cash: 'Cash', bank_transfer: 'Bank transfer', waiver: 'Waived' }
@@ -41,6 +42,8 @@ export default function LoansPage() {
           <StatCard label="Disbursed (listed)" value={money(data.totals.disbursed)} icon={CircleDollarSign} tone="green" />
         </div>
       )}
+
+      <AdvanceRequests manage={manage} />
 
       <Card padded={false}>
         {manage && (

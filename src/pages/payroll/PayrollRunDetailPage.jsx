@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Play, RefreshCw, CheckCircle2, Lock, Unlock, Banknote, Download, Trash2, AlertTriangle, FileText, Users,
+  ArrowLeft, Play, RefreshCw, CheckCircle2, Lock, Unlock, Banknote, Download, Trash2, AlertTriangle, FileText, Users, Send,
   IndianRupee, Wallet, Building2, Search,
 } from 'lucide-react'
 import { payrollApi, openPayslipPdf, saveBlob } from '@/lib/api/payroll'
@@ -153,7 +153,11 @@ export default function PayrollRunDetailPage() {
             </>
           )}
           {canManage && ['finalized', 'paid'].includes(run.status) && (
-            <Button variant="secondary" icon={Download} onClick={downloadBank}>Bank transfer file</Button>
+            <>
+              <Button variant="secondary" icon={Download} onClick={downloadBank}>Bank transfer file</Button>
+              <Button variant="secondary" icon={Send} loading={action.isPending && confirm === null}
+                onClick={() => action.mutate({ fn: () => payrollApi.sendPayslips(run.id) })}>Send payslips</Button>
+            </>
           )}
           {canManage && ['draft', 'processed'].includes(run.status) && (
             <Button variant="ghost" icon={Trash2} onClick={() => setConfirm('delete')}>Delete</Button>
