@@ -5,6 +5,7 @@ import { authApi } from '@/lib/api/auth'
 import { useAuthStore } from '@/store/authStore'
 import { homePathFor } from '@/lib/session'
 import { Card, Button, Field, Input, ErrorBanner, PageHeader } from '@/components/ui/kit'
+import { MyPunchPinCard } from '@/components/attendance/PunchPin'
 
 /**
  * Change password. Also the mandatory first step for accounts created with a
@@ -105,6 +106,7 @@ export default function ChangePasswordPage({ forced = false }) {
           <Button variant="secondary" icon={LogOut} loading={signingOut} onClick={signOutEverywhere}>Sign out everywhere</Button>
         </div>
       </Card>
+      <MyPunchPinCard />
     </div>
   )
 }

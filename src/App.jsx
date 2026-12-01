@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { lazyPage } from '@/lib/lazyPage'
 import AppShell from '@/components/layout/AppShell'
 import ProtectedRoute from '@/routes/ProtectedRoute'
 import LoginPage from '@/pages/auth/LoginPage'
@@ -50,8 +51,8 @@ import UsersPage from '@/pages/settings/UsersPage'
 import RolesPage from '@/pages/settings/RolesPage'
 import BiometricSettingsPage from '@/pages/settings/BiometricSettingsPage'
 import TeamAttendancePage from '@/pages/attendance/TeamAttendancePage'
-import AiInsightsPage from '@/pages/AiInsightsPage'
-import TemplateBuilderPage from '@/pages/certificates/TemplateBuilderPage'
+const AiInsightsPage = lazyPage(() => import('@/pages/AiInsightsPage'))
+const TemplateBuilderPage = lazyPage(() => import('@/pages/certificates/TemplateBuilderPage'))
 import VerifyPage from '@/pages/certificates/VerifyPage'
 import ChangePasswordPage from '@/pages/auth/ChangePasswordPage'
 import PlatformDashboardPage from '@/pages/platform/PlatformDashboardPage'
@@ -62,11 +63,13 @@ import BillingPage from '@/pages/settings/BillingPage'
 import SignupPage from '@/pages/auth/SignupPage'
 import PlatformPlansPage from '@/pages/platform/PlatformPlansPage'
 import PlatformSettingsPage from '@/pages/platform/PlatformSettingsPage'
-import PlatformBillingPage from '@/pages/platform/PlatformBillingPage'
+const PlatformBillingPage = lazyPage(() => import('@/pages/platform/PlatformBillingPage'))
 import RequireFeature from '@/routes/RequireFeature'
 import NotificationSettingsPage from '@/pages/settings/NotificationSettingsPage'
 import WorkspaceMailPage from '@/pages/settings/WorkspaceMailPage'
 import AccountNotificationsPage from '@/pages/auth/AccountNotificationsPage'
+const KioskPage = lazyPage(() => import('@/pages/kiosk/KioskPage'))
+const KioskDevicesPage = lazyPage(() => import('@/pages/settings/KioskDevicesPage'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -87,6 +90,8 @@ export default function App() {
 
           {/* Public certificate verification — no auth required */}
           <Route path="/verify" element={<VerifyPage />} />
+          {/* The shop punch device: no sign-in, paired with a code. */}
+          <Route path="/kiosk" element={<KioskPage />} />
 
           {/* Protected */}
           <Route element={<ProtectedRoute />}>
@@ -176,6 +181,7 @@ export default function App() {
               <Route path="/settings/shifts" element={<ShiftSettingsPage />} />
               <Route path="/settings/branches" element={<BranchesPage />} />
               <Route path="/settings/biometric" element={<RequireFeature feature="biometric"><BiometricSettingsPage /></RequireFeature>} />
+              <Route path="/settings/punch-devices" element={<KioskDevicesPage />} />
               <Route path="/settings/organisation" element={<OrganisationSettingsPage />} />
               <Route path="/settings/audit" element={<RequireFeature feature="audit_log"><AuditLogPage /></RequireFeature>} />
               <Route path="/settings/notifications" element={<NotificationSettingsPage />} />

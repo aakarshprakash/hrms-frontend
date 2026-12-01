@@ -5,13 +5,14 @@ import {
   ArrowLeft, Pencil, UserX, Upload, FileText, X, Camera,
   Mail, Phone, Landmark, PhoneCall, User, Briefcase,
   Building2, CalendarDays, Wallet, FolderOpen, Clock, StickyNote,
-  Users as UsersIcon, KeyRound, UserPlus,
+  Users as UsersIcon, KeyRound, UserPlus, Hash,
 } from 'lucide-react'
 import { employeeApi, openEmployeeDocument } from '@/lib/api/employees'
 import { attendanceApi } from '@/lib/api/attendance'
 import { leaveApi } from '@/lib/api/leaves'
 import { MyDetailsModal } from '@/components/employees/MyDetailsModal'
 import ResetPasswordModal from '@/components/users/ResetPasswordModal'
+import { SetPunchPinModal } from '@/components/attendance/PunchPin'
 import { payrollApi, salaryApi, openPayslipPdf } from '@/lib/api/payroll'
 import { shiftApi } from '@/lib/api/shifts'
 import { useAuthStore } from '@/store/authStore'
@@ -60,6 +61,7 @@ export default function EmployeeDetailPage() {
   const [shiftModalOpen, setShiftModalOpen] = useState(false)
   const [editingMine, setEditingMine] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [settingPin, setSettingPin] = useState(false)
   const [now] = useState(() => Date.now()) // for tenure; fixed per visit
   const avatarInputRef = useRef(null)
 
@@ -176,7 +178,7 @@ export default function EmployeeDetailPage() {
             <Pencil size={13} /> Update my details
           </button>
         )}
-        {(canManageEmployees || (can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id)) && (
+        {(canManageEmployees || can('attendance.manage') || (can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id)) && (
           <div className="flex flex-wrap gap-2">
             {can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id && (
               <button
@@ -184,6 +186,14 @@ export default function EmployeeDetailPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
               >
                 {emp.user_id ? <><KeyRound size={13} /> Reset password</> : <><UserPlus size={13} /> Create login</>}
+              </button>
+            )}
+            {can('attendance.manage', 'employees.manage') && emp.status !== 'terminated' && (
+              <button
+                onClick={() => setSettingPin(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              >
+                <Hash size={13} /> Punch PIN
               </button>
             )}
             {canManageEmployees && (
@@ -208,6 +218,10 @@ export default function EmployeeDetailPage() {
       </div>
 
       {editingMine && <MyDetailsModal employee={emp} onClose={() => setEditingMine(false)} />}
+      {settingPin && (
+        <SetPunchPinModal employee={{ id: emp.id, name: `${emp.first_name} ${emp.last_name ?? ''}`.trim(), employee_code: emp.employee_code }}
+          onClose={() => setSettingPin(false)} />
+      )}
       {resetting && (
         <ResetPasswordModal
           target={{ kind: 'employee', id: emp.id, name: `${emp.first_name} ${emp.last_name ?? ''}`.trim(), email: emp.email, hasLogin: !!emp.user_id }}

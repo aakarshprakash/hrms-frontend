@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/authStore'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Tabs, Field, Input, Select, Toggle, StatusPill, ErrorBanner, EmptyState, Pagination, Table } from '@/components/ui/kit'
+import DailySummaryCard from '@/components/settings/DailySummaryCard'
 
 const CHANNEL_META = {
   email: { label: 'Email', icon: Mail },
@@ -46,10 +47,13 @@ export default function NotificationSettingsPage() {
 
 function Channels({ config }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <ChannelCard channel="email" config={config} />
-      <ChannelCard channel="sms" config={config} locked={!config.plan_allows_messaging} />
-      <ChannelCard channel="whatsapp" config={config} locked={!config.plan_allows_messaging} />
+    <div className="space-y-4">
+      <DailySummaryCard />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <ChannelCard channel="email" config={config} />
+        <ChannelCard channel="sms" config={config} locked={!config.plan_allows_messaging} />
+        <ChannelCard channel="whatsapp" config={config} locked={!config.plan_allows_messaging} />
+      </div>
     </div>
   )
 }

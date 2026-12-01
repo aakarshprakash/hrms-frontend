@@ -27,6 +27,8 @@ export const payrollApi = {
   finalizeRun: (id) => api.post(`/payroll-runs/${id}/finalize`),
   reopenRun: (id) => api.post(`/payroll-runs/${id}/reopen`),
   markPaid: (id, data) => api.post(`/payroll-runs/${id}/mark-paid`, data),
+  /** Send published payslips again (app / WhatsApp / SMS / email, as chosen in notification settings). */
+  sendPayslips: (id, data) => api.post(`/payroll-runs/${id}/send-payslips`, data ?? {}),
   runStatus: (id) => api.get(`/payroll-runs/${id}/status`),
   previewRun: (id) => api.get(`/payroll-runs/${id}/preview`),
   bankExport: (id) => api.get(`/payroll-runs/${id}/bank-export`, { responseType: 'blob' }),
@@ -52,6 +54,15 @@ export const loanApi = {
   create: (data) => api.post('/loans', data),
   update: (id, data) => api.put(`/loans/${id}`, data),
   repay: (id, data) => api.post(`/loans/${id}/repay`, data),
+}
+
+/** Salary advance requests: employees ask, payroll managers approve (it becomes an advance payroll recovers). */
+export const advanceApi = {
+  list: (params) => api.get('/salary-advances', { params }),
+  request: (data) => api.post('/salary-advances', data),
+  cancel: (id) => api.post(`/salary-advances/${id}/cancel`),
+  approve: (id, data) => api.post(`/salary-advances/${id}/approve`, data),
+  reject: (id, data) => api.post(`/salary-advances/${id}/reject`, data),
 }
 
 export const payrollExtrasApi = {
