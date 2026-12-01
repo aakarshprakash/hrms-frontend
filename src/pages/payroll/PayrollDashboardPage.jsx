@@ -8,6 +8,7 @@ import { useAuthStore } from '@/store/authStore'
 import { money, moneyShort, MONTHS_SHORT } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import { SERIES } from '@/lib/chart'
+import PayrollMonthChecklist from '@/components/payroll/PayrollMonthChecklist'
 import { PageHeader, Card, CardHeader, StatCard, Button, Select, EmptyState, Table, ChartTooltip } from '@/components/ui/kit'
 
 const STATUTORY = [
@@ -48,6 +49,8 @@ export default function PayrollDashboardPage() {
           </Select>
           <Link to="/payroll/runs"><Button icon={PlayCircle}>Payroll runs</Button></Link>
         </>} />
+
+      <div className="mb-6"><PayrollMonthChecklist branchId={activeBranch?.id} /></div>
 
       {isLoading ? <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
         : !hasData ? (

@@ -6,6 +6,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, User, MapPin, Briefcase, Landmark, PhoneCall, Pencil, Check, ShieldCheck } from 'lucide-react'
 import { employeeApi } from '@/lib/api/employees'
+import { payrollGroupApi } from '@/lib/api/payroll'
+import { useRole } from '@/hooks/useRole'
 import { departmentApi, designationApi, branchApi, workLocationApi } from '@/lib/api/departments'
 import { shiftApi } from '@/lib/api/shifts'
 import { Spinner } from '@/components/ui/Spinner'
@@ -68,6 +70,7 @@ const schema = z.object({
   esi_number: optional(z.string()),
   pf_opted_out: z.boolean().optional(),
   pt_exempt: z.boolean().optional(),
+  payroll_group_id: optional(z.coerce.number()),
   tax_regime: z.enum(['new', 'old']).optional(),
   declared_deductions: optional(z.coerce.number().min(0)),
   weekly_off_mode: z.enum(['branch', 'custom']).optional(),
@@ -172,6 +175,14 @@ function EditEmployeeForm({ id }) {
     queryFn: () => shiftApi.employeeAssignments(id).then((r) => r.data?.data?.current ?? null),
   })
 
+  const { can } = useRole()
+  const canPayroll = can('payroll.manage')
+  const { data: payrollGroups = [] } = useQuery({
+    queryKey: ['payroll-groups', 'options', String(selectedBranch ?? '')],
+    queryFn: () => payrollGroupApi.list({ branch_id: selectedBranch }).then((r) => r.data?.data ?? []),
+    enabled: !!selectedBranch && canPayroll,
+  })
+
   useEffect(() => {
     if (existing) {
       const str = (v) => v ?? ''
@@ -221,6 +232,7 @@ function EditEmployeeForm({ id }) {
         esi_number: str(existing.esi_number),
         pf_opted_out: !!existing.pf_opted_out,
         pt_exempt: !!existing.pt_exempt,
+        payroll_group_id: existing.payroll_group_id ?? '',
         tax_regime: existing.tax_regime ?? 'new',
         declared_deductions: existing.declared_deductions ?? 0,
         weekly_off_mode: Array.isArray(existing.weekly_off_days) ? 'custom' : 'branch',
@@ -241,7 +253,7 @@ function EditEmployeeForm({ id }) {
   })
 
   async function onSubmit(data) {
-    const optionalIds = ['department_id', 'designation_id', 'reporting_manager_id', 'work_location_id']
+    const optionalIds = ['department_id', 'designation_id', 'reporting_manager_id', 'work_location_id', 'payroll_group_id']
     const required = ['first_name', 'email', 'employee_code', 'date_of_joining', 'employment_type', 'branch_id', 'status']
     // shift isn't an employee field (handled separately below); weekly offs are a mode + days pair.
     const { shift_id, weekly_off_mode, weekly_off_days, ...rest } = data
@@ -259,6 +271,9 @@ function EditEmployeeForm({ id }) {
       }
       payload[key] = value
     }
+    // Payroll group: only people who manage payroll set it, and a group of another branch can't stay.
+    if (!canPayroll) delete payload.payroll_group_id
+    else if (payload.payroll_group_id && !payrollGroups.some((g) => g.id === Number(payload.payroll_group_id))) payload.payroll_group_id = null
     await mutation.mutateAsync(payload)
 
     if (shift_id && Number(shift_id) !== currentShift?.shift_id) {
@@ -484,6 +499,12 @@ function EditEmployeeForm({ id }) {
           <Field label="Income tax regime" name="tax_regime">
             {select('tax_regime', [['new', 'New regime (default)'], ['old', 'Old regime']])}
           </Field>
+          {canPayroll && (
+            <Field label="Payroll group" name="payroll_group_id">
+              {select('payroll_group_id', [['', payrollGroups.length ? 'Not in any group' : 'No groups in this branch'], ...payrollGroups.map((g) => [g.id, g.name])])}
+              <p className="mt-1 text-[12px] text-slate-400">Groups are paid in their own payroll runs. Set them up under Payroll → Payroll Groups.</p>
+            </Field>
+          )}
           {watch('tax_regime') === 'old' && (
             <Field label="Declared deductions / year (₹)" name="declared_deductions">
               {input('declared_deductions', { type: 'number', placeholder: '80C, 80D, HRA exemption…' })}

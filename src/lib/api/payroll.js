@@ -32,6 +32,10 @@ export const payrollApi = {
   runStatus: (id) => api.get(`/payroll-runs/${id}/status`),
   previewRun: (id) => api.get(`/payroll-runs/${id}/preview`),
   bankExport: (id) => api.get(`/payroll-runs/${id}/bank-export`, { responseType: 'blob' }),
+  /** Salary register: one row per employee, a column per earning and deduction (CSV). */
+  register: (id) => api.get(`/payroll-runs/${id}/register`, { responseType: 'blob' }),
+  /** Last month's net / gross / LOP days per employee, keyed by employee id. */
+  variance: (id) => api.get(`/payroll-runs/${id}/variance`),
   summary: (params) => api.get('/payroll/summary', { params }),
 
   listAdjustments: (runId) => api.get(`/payroll-runs/${runId}/adjustments`),
@@ -45,6 +49,18 @@ export const payrollApi = {
   // API auth is a Bearer token, not a cookie, so a plain <a href> to this
   // path can't authenticate — fetch it as a blob instead (see openPayslipPdf).
   fetchPayslipPdf: (id) => api.get(`/payslips/${id}/pdf`, { responseType: 'blob' }),
+}
+
+/** Payroll groups: split a branch's staff into groups that are paid in their own runs. */
+export const payrollGroupApi = {
+  list: (params) => api.get('/payroll-groups', { params }),
+  create: (data) => api.post('/payroll-groups', data),
+  update: (id, data) => api.put(`/payroll-groups/${id}`, data),
+  remove: (id) => api.delete(`/payroll-groups/${id}`),
+  members: (id) => api.get(`/payroll-groups/${id}/members`),
+  /** `{ employee_ids: [...] }` or `{ department_id }` -- moves them out of any other group. */
+  addMembers: (id, data) => api.post(`/payroll-groups/${id}/members`, data),
+  removeMembers: (id, employeeIds) => api.delete(`/payroll-groups/${id}/members`, { data: { employee_ids: employeeIds } }),
 }
 
 export const loanApi = {
