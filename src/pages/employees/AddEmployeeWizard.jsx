@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -107,6 +107,14 @@ export default function AddEmployeeWizard() {
     queryKey: ['branches'],
     queryFn: () => branchApi.list().then((r) => r.data),
   })
+
+  // The default branch is set before the options load, so the select drops it; re-apply once they arrive.
+  useEffect(() => {
+    const list = branchesData?.data ?? []
+    const pick = list.find((b) => String(b.id) === String(activeBranchId)) ?? (list.length === 1 ? list[0] : null)
+    const cur = String(values.branch_id ?? '')
+    if (pick && (!cur || cur === String(pick.id))) setValue('branch_id', String(pick.id))
+  }, [branchesData]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: deptsData } = useQuery({
     queryKey: ['departments', values.branch_id],
