@@ -72,6 +72,7 @@ export default function AddEmployeeWizard() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const activeBranchId = useAuthStore((s) => s.activeBranchId)
+  const myBranches = useAuthStore((s) => s.branches)
   const { can } = useRole()
   const canAssignRole = can('users.manage')
 
@@ -108,13 +109,16 @@ export default function AddEmployeeWizard() {
     queryFn: () => branchApi.list().then((r) => r.data),
   })
 
+  // Branches from login fill the list instantly; the API list replaces them when it arrives.
+  const branchList = branchesData?.data ?? myBranches ?? []
+
   // The default branch is set before the options load, so the select drops it; re-apply once they arrive.
   useEffect(() => {
-    const list = branchesData?.data ?? []
+    const list = branchList
     const pick = list.find((b) => String(b.id) === String(activeBranchId)) ?? (list.length === 1 ? list[0] : null)
     const cur = String(values.branch_id ?? '')
     if (pick && (!cur || cur === String(pick.id))) setValue('branch_id', String(pick.id))
-  }, [branchesData]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [branchList]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: deptsData } = useQuery({
     queryKey: ['departments', values.branch_id],
@@ -346,10 +350,17 @@ export default function AddEmployeeWizard() {
                 <input type="date" {...register('date_of_joining')} className={inputCls(errors.date_of_joining)} />
               </Field>
               <Field label="Branch" error={errors.branch_id} required>
-                <Select {...register('branch_id')} className={inputCls(errors.branch_id)}>
-                  <option value="">Select branch</option>
-                  {(branchesData?.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </Select>
+                {branchList.length === 1 ? (
+                  <>
+                    <input type="hidden" {...register('branch_id')} />
+                    <div className={cn(inputCls(errors.branch_id), 'flex items-center bg-slate-50 text-slate-700')}>{branchList[0].name}</div>
+                  </>
+                ) : (
+                  <Select {...register('branch_id')} className={inputCls(errors.branch_id)}>
+                    <option value="">Select branch</option>
+                    {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </Select>
+                )}
               </Field>
               <Field label="Employment Type" error={errors.employment_type} required>
                 <Select {...register('employment_type')} className={inputCls(errors.employment_type)}>
