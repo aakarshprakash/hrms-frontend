@@ -1,12 +1,12 @@
 import { useState, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy, Settings } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy, Settings, Lock, ArrowLeft } from 'lucide-react'
 import { approvalApi } from '@/lib/api/leaves'
 import { cn } from '@/lib/utils'
 import { useRole } from '@/hooks/useRole'
 import { useAuthStore } from '@/store/authStore'
-import { SECTIONS, PLATFORM_SECTION, isAllowed, isSettingsPath, settingsNavFor } from '@/lib/navigation'
+import { SECTIONS, PLATFORM_SECTION, isAllowed, isLocked, isSettingsPath, settingsNavFor } from '@/lib/navigation'
 import { Avatar } from '@/components/ui/kit'
 import icon from '@/assets/brand/icon.png'
 import { TrialCard } from './TrialCountdown'
@@ -38,7 +38,12 @@ const itemActive = 'bg-primary text-white shadow-lg shadow-blue-950/40'
 const iconIdle = 'text-blue-100/80 group-hover:text-white'
 
 /** Collapsed sidebar: a group's pages open in a panel beside the icon. */
-function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave }) {
+/** Outside the plan: a small lock after the label (the page itself explains the upgrade). */
+function LockMark({ className }) {
+  return <Lock size={12} aria-label="Not in your plan" className={cn('ml-auto shrink-0 opacity-70', className)} />
+}
+
+function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave, locked }) {
   if (!anchor) return null
   const top = Math.min(anchor.top, window.innerHeight - 48 - children.length * 34)
   return (
@@ -50,13 +55,14 @@ function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave }) {
           className={({ isActive }) => cn('flex h-8 items-center rounded-md px-2.5 text-sm transition-colors',
             isActive ? 'bg-primary-soft font-medium text-primary-hover' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}>
           {child.label}
+          {locked(child) && <LockMark className="text-slate-400" />}
         </NavLink>
       ))}
     </div>
   )
 }
 
-function NavGroup({ item, open, allowed, onNavigate }) {
+function NavGroup({ item, open, allowed, locked, onNavigate }) {
   const location = useLocation()
   const isActive = matchesPrefix(location.pathname, item.prefix) && !isSettingsPath(location.pathname)
   const [expanded, setExpanded] = useState(isActive)
@@ -98,13 +104,14 @@ function NavGroup({ item, open, allowed, onNavigate }) {
                       : 'text-blue-100/75 hover:bg-white/[0.06] hover:text-white'
                   )}>
                   {child.label}
+                  {locked(child) && <LockMark />}
                 </NavLink>
               ))}
             </div>
           </div>
         </div>
       )}
-      {!open && <Flyout anchor={anchor} item={item} children={children} onNavigate={() => setAnchor(null)} onEnter={keep} onLeave={hide} />}
+      {!open && <Flyout anchor={anchor} item={item} children={children} locked={locked} onNavigate={() => setAnchor(null)} onEnter={keep} onLeave={hide} />}
     </div>
   )
 }
@@ -124,16 +131,24 @@ export default function Sidebar({ open, onToggle }) {
   const company = useAuthStore((s) => s.company)
   const user = useAuthStore((s) => s.user)
   const subscription = useAuthStore((s) => s.subscription)
-  const allowed = (item) => isAllowed(item, { can, hasFeature })
+  // People who manage the subscription see what an upgrade adds; everyone else sees only what's on.
+  // Founding customers (legacy plan) keep the menu they had, with no upsell marks.
+  const showLocked = can('billing.manage') && subscription?.plan !== 'legacy' && !(isPlatformAdmin && !inSupportMode)
+  const allowed = (item) => isAllowed(item, { can, hasFeature, showLocked })
+  const locked = (item) => showLocked && isLocked(item, { hasFeature })
 
   const closeOnMobile = () => { if (window.innerWidth < 1024 && open) onToggle() }
   const { pathname } = useLocation()
   // One Settings entry, pinned at the bottom: opens the first settings page this user may reach.
-  const firstSetting = settingsNavFor({ can, hasFeature })[0]?.items[0]
+  const settingsGroups = settingsNavFor({ can, hasFeature, showLocked })
+  const firstSetting = settingsGroups[0]?.items[0]
   const inSettings = isSettingsPath(pathname)
 
-  // The platform operator outside support mode only has the platform console.
-  const sections = isPlatformAdmin && !inSupportMode ? [PLATFORM_SECTION] : [...(isPlatformAdmin ? [PLATFORM_SECTION] : []), ...SECTIONS]
+  // The platform operator outside support mode only has the platform console. In the
+  // settings area the panel becomes the settings menu, so settings pages get the full width.
+  const sections = inSettings && settingsGroups.length
+    ? settingsGroups
+    : isPlatformAdmin && !inSupportMode ? [PLATFORM_SECTION] : [...(isPlatformAdmin ? [PLATFORM_SECTION] : []), ...SECTIONS]
   const roleLabel = user?.is_platform_admin ? 'Platform admin' : user?.is_tenant_admin ? 'Company Owner' : (user?.role_label ?? user?.roles?.[0]?.replace(/_/g, ' '))
 
   return (
@@ -180,9 +195,20 @@ export default function Sidebar({ open, onToggle }) {
           </div>
         )}
 
-        {open && <TrialCard />}
+        {open && !inSettings && <TrialCard />}
 
-        <nav className={cn('sidebar-scroll flex-1 overflow-y-auto py-3', open ? 'px-3' : 'px-2.5 lg:overflow-visible')}>
+        <nav aria-label={inSettings ? 'Settings' : 'Main'} className={cn('sidebar-scroll flex-1 overflow-y-auto py-3', open ? 'px-3' : 'px-2.5 lg:overflow-visible')}>
+          {inSettings && (
+            <div className="mb-4">
+              <NavLink to="/dashboard" onClick={closeOnMobile} aria-label={!open ? 'Back to the app' : undefined}
+                className={cn(itemBase, itemIdle, !open && 'justify-center px-0')}>
+                <ArrowLeft size={18} className={cn('shrink-0', iconIdle)} />
+                {open && <span className="truncate">Back to the app</span>}
+                <Tip label="Back to the app" show={!open} />
+              </NavLink>
+              {open && <p className="mt-3 px-3 text-lg font-semibold tracking-tight text-white">Settings</p>}
+            </div>
+          )}
           {sections.map((section, i) => {
             const items = section.items.filter(allowed)
             if (items.length === 0) return null
@@ -194,7 +220,7 @@ export default function Sidebar({ open, onToggle }) {
                 {section.label && !open && i > 0 && <div className="mx-auto mb-3 h-px w-7 bg-white/10" />}
                 <div className="space-y-0.5">
                   {items.map((item) => {
-                    if (item.group) return <NavGroup key={item.label} item={item} open={open} allowed={allowed} onNavigate={closeOnMobile} />
+                    if (item.group) return <NavGroup key={item.label} item={item} open={open} allowed={allowed} locked={locked} onNavigate={closeOnMobile} />
                     const Icon = item.icon
                     return (
                       <NavLink key={item.to + item.label} to={item.to} end={item.exact !== false} onClick={closeOnMobile}
@@ -204,6 +230,7 @@ export default function Sidebar({ open, onToggle }) {
                           <>
                             <Icon size={18} className={cn('shrink-0', isActive ? 'text-white' : iconIdle)} />
                             {open && <span className="truncate">{item.label}</span>}
+                            {open && locked(item) && <LockMark />}
                             {item.badge && <NavBadge kind={item.badge} compact={!open} />}
                             <Tip label={item.label} show={!open} />
                           </>
@@ -217,7 +244,7 @@ export default function Sidebar({ open, onToggle }) {
           })}
         </nav>
 
-        {firstSetting && !(isPlatformAdmin && !inSupportMode) && (
+        {firstSetting && !inSettings && !(isPlatformAdmin && !inSupportMode) && (
           <div className={cn('shrink-0 border-t border-white/10 py-2', open ? 'px-3' : 'px-2.5')}>
             <NavLink to={firstSetting.to} onClick={closeOnMobile} aria-label={!open ? 'Settings' : undefined}
               className={cn(itemBase, inSettings ? itemActive : itemIdle, !open && 'justify-center px-0')}>

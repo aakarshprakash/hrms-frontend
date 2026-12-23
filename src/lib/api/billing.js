@@ -60,15 +60,19 @@ export function planPrice(plan, cycle) {
 /** Plan modules, as customers read them. */
 export const FEATURE_LABELS = {
   core: 'Attendance, leave & employee records',
-  self_service: 'Employee self-service app',
+  self_service: 'Employee self-service portal',
   geofence: 'Geo-fenced mobile attendance',
   biometric: 'Biometric device sync',
-  shifts: 'Shift rosters & swaps',
+  mobile_app: 'PeopleNex mobile app',
+  shifts: 'Shift rosters',
+  shift_swaps: 'Shift swaps',
   certificates: 'Letters & certificates',
+  helpdesk: 'Employee helpdesk',
   payroll: 'Payroll & payslips',
   statutory: 'PF, ESI, PT & TDS compliance',
+  tax_declarations: 'Employee tax declarations',
   notifications: 'SMS & WhatsApp alerts',
   audit_log: 'Audit trail',
-  multi_branch: 'Multiple branches',
+  multi_branch: 'Multiple branches & legal entities',
   insights: 'AI insights',
 }

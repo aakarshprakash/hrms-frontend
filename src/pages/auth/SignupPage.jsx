@@ -15,6 +15,7 @@ import { Button, Field, Input, Select, Textarea, ErrorBanner } from '@/component
 import CycleToggle from '@/components/billing/CycleToggle'
 import logoIcon from '@/assets/brand/icon.png'
 import logoFull from '@/assets/brand/logo-full.png'
+import { INDIA_STATES } from '@/lib/indiaStates'
 
 const STEPS = [
   { title: 'Admin account', hint: 'Create your primary login.' },
@@ -23,14 +24,10 @@ const STEPS = [
   { title: 'Ready to go', hint: 'Review and launch.' },
 ]
 
-const PLAN_ICONS = { starter: Zap, growth: Rocket, enterprise: Crown }
+const PLAN_ICONS = { free: Gift, starter: Zap, growth: Rocket, enterprise: Crown }
+const FREE = 'free'
 
-const STATES = [
-  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand',
-  'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan',
-  'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh',
-  'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry',
-]
+const STATES = INDIA_STATES
 
 const DRAFT_KEY = 'hrms-signup-draft'
 const EMPTY = {
@@ -70,8 +67,8 @@ export default function SignupPage() {
   })
   const cycles = config?.cycles?.length ? config.cycles : DEFAULT_CYCLES
 
-  // Until a plan is picked, the trial plan is pre-selected.
-  const defaultPlan = config?.plans?.find((p) => p.code === config.trial_plan)?.code ?? config?.plans?.[0]?.code ?? ''
+  // Until a plan is picked, Free is pre-selected: sign up free, upgrade later.
+  const defaultPlan = config?.plans?.find((p) => p.code === FREE)?.code ?? config?.plans?.find((p) => p.code === config.trial_plan)?.code ?? config?.plans?.[0]?.code ?? ''
   const form = formState.plan_code ? formState : { ...formState, plan_code: defaultPlan }
 
   // Keep progress across a refresh (never the password).
@@ -105,7 +102,7 @@ export default function SignupPage() {
       const { user, token, branches, company, features, subscription } = res.data.data
       try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ }
       setAuth(user, token, branches ?? [], { company, features, subscription })
-      navigate('/settings/quick-setup', { replace: true })
+      navigate('/setup', { replace: true })
     },
     onError: (err) => {
       const data = err.response?.data
@@ -175,7 +172,7 @@ export default function SignupPage() {
                 ? <Button type="button" variant="secondary" size="lg" icon={ArrowLeft} onClick={() => setStep(step - 1)}>Back</Button>
                 : <p className="text-sm text-slate-500">Have an account? <Link to="/login" className="font-semibold text-blue-600 hover:underline">Sign in</Link></p>}
               <Button type="submit" size="lg" disabled={!canContinue} loading={signup.isPending} className="min-w-[150px]">
-                {step < STEPS.length - 1 ? <>Continue <ArrowRight size={16} /></> : <>Start free trial <Rocket size={16} /></>}
+                {step < STEPS.length - 1 ? <>Continue <ArrowRight size={16} /></> : form.plan_code === FREE ? 'Create free account' : <>Start free trial <Rocket size={16} /></>}
               </Button>
             </div>
           </form>
@@ -188,7 +185,7 @@ export default function SignupPage() {
 
 function StepRail({ step, trialDays, onJump }) {
   return (
-    <aside className="relative hidden w-[38%] max-w-[520px] flex-col justify-between overflow-hidden bg-brand-navy p-10 text-white lg:flex">
+    <aside className="relative hidden w-[38%] max-w-[520px] flex-col justify-between gap-10 bg-brand-navy p-10 text-white lg:flex [&>*]:shrink-0">
       <div className="relative flex items-center gap-2.5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white"><img src={logoIcon} alt="" className="h-6 w-6" /></span>
         <span className="text-lg font-semibold tracking-tight">PeopleNex <span className="font-normal text-blue-200">HRMS</span></span>
@@ -222,7 +219,7 @@ function StepRail({ step, trialDays, onJump }) {
 
       <div className="relative flex items-center gap-2.5 rounded-xl bg-white/10 px-4 py-3 text-sm text-blue-100 ring-1 ring-white/15">
         <Gift size={18} className="shrink-0 text-emerald-300" />
-        <span><span className="font-semibold text-white">{trialDays}-day free trial</span> on every plan · no card needed today</span>
+        <span><span className="font-semibold text-white">Free for small teams.</span> Every paid feature free for {trialDays} days, no card needed.</span>
       </div>
     </aside>
   )
@@ -399,10 +396,13 @@ function PlanStep({ form, set, plans, cycles, trialPlan, trialDays }) {
   const cycle = cycles.find((c) => c.key === form.billing_cycle) ?? cycles[0]
   return (
     <>
-      <StepHeading title="Choose your plan" subtitle={`Every plan starts with a ${trialDays}-day free trial. Switch or cancel any time.`} />
+      <StepHeading title="Choose your plan" subtitle={`Whichever you pick, your first ${trialDays} days include every Growth feature. Start on Free and upgrade when you need payroll, the mobile app or more people.`} />
       <CycleToggle cycles={cycles} value={cycle.key} onChange={(key) => set({ billing_cycle: key })} className="mb-5" />
       <div className="space-y-3">
-        {plans.map((p) => {
+        {plans.map((p, i) => {
+          // Each tier lists only what it adds to the one before, so the step up is easy to see.
+          const prev = plans[i - 1]
+          const added = p.features.filter((f) => FEATURE_LABELS[f] && !prev?.features.includes(f))
           const selected = form.plan_code === p.code
           const price = planPrice(p, cycle)
           const Icon = PLAN_ICONS[p.code] ?? Zap
@@ -424,7 +424,9 @@ function PlanStep({ form, set, plans, cycles, trialPlan, trialDays }) {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <p className="text-lg font-semibold text-slate-900">{p.name}</p>
                     {p.code === trialPlan && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-600/20">Most popular</span>}
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">{trialDays} days free</span>
+                    {p.code === FREE
+                      ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">Free forever</span>
+                      : <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">{trialDays} days free</span>}
                   </div>
                   <p className="mt-0.5 text-sm text-slate-500">{p.description}</p>
                 </div>
@@ -434,19 +436,51 @@ function PlanStep({ form, set, plans, cycles, trialPlan, trialDays }) {
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-1.5 pl-[60px]">
-                {p.features.filter((f) => FEATURE_LABELS[f]).map((f) => (
+              {prev && <p className="mt-4 pl-[60px] text-xs font-medium text-slate-600">Everything in {prev.name}, plus</p>}
+              <div className={cn('flex flex-wrap gap-1.5 pl-[60px]', prev ? 'mt-2' : 'mt-4')}>
+                {added.map((f) => (
                   <span key={f} className={cn('rounded-md px-2 py-1 text-xs font-medium', selected ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600')}>{FEATURE_LABELS[f]}</span>
                 ))}
               </div>
               <p className="mt-3 pl-[60px] text-xs text-slate-500">
-                {cycle.months > 1 && <><span className="font-medium text-slate-700">{money(price.perPeriod)}</span> billed every {CYCLE_NOUN[cycle.key]} · </>}
-                Includes {p.included_employees} employees, then {money(p.per_employee_price)}/employee/month ·{' '}
-                {limits.branches ? `${limits.branches} branch${limits.branches > 1 ? 'es' : ''}` : 'unlimited branches'} · + GST
+                {p.code === FREE
+                  ? <>Up to {limits.employees} employees · {limits.branches} branch · web only, the mobile app comes with paid plans</>
+                  : <>
+                    {cycle.months > 1 && <><span className="font-medium text-slate-700">{money(price.perPeriod)}</span> billed every {CYCLE_NOUN[cycle.key]} · </>}
+                    Includes {p.included_employees} employees, then {money(p.per_employee_price)}/employee/month ·{' '}
+                    {limits.branches ? `${limits.branches} branch${limits.branches > 1 ? 'es' : ''}` : 'unlimited branches'} · + GST
+                  </>}
               </p>
             </button>
           )
         })}
+      </div>
+    </>
+  )
+}
+
+function FreeReview({ form, trialDays, onEdit }) {
+  return (
+    <>
+      <StepHeading title="Confirm & launch" subtitle={<>Review your details for <span className="font-semibold text-slate-700">{form.company_name}</span>.</>} />
+      <div className="rounded-xl border border-slate-200 bg-white px-5 py-2 shadow-sm">
+        <div className="divide-y divide-slate-100">
+          <ReviewRow label="Admin" onEdit={() => onEdit(0)}>{`${form.first_name} ${form.last_name}`.trim()}</ReviewRow>
+          <ReviewRow label="Email"><span className="flex items-center gap-1.5">{form.email.trim().toLowerCase()}<ShieldCheck size={14} className="text-emerald-500" /></span></ReviewRow>
+          <ReviewRow label="Workspace" onEdit={() => onEdit(1)}>{form.company_name}</ReviewRow>
+          <ReviewRow label="Plan" tone="text-blue-700" onEdit={() => onEdit(2)}>Free</ReviewRow>
+          <div className="flex items-center justify-between py-3">
+            <span className="text-base font-semibold text-slate-900">Due today</span>
+            <span className="text-2xl font-semibold text-emerald-600">₹0</span>
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <Gift size={18} className="mt-0.5 shrink-0 text-emerald-600" />
+        <p>
+          <span className="font-semibold">For {trialDays} days you get every Growth feature</span>: payroll, the mobile app and up to 10 branches.
+          Afterwards you stay on Free, with nothing to pay and every record kept. Upgrade any time from Plan & billing.
+        </p>
       </div>
     </>
   )
@@ -468,6 +502,7 @@ function ReviewRow({ label, children, tone, onEdit }) {
 
 function ReviewStep({ form, plan, cycle, trialDays, gstRate, onEdit }) {
   const [now] = useState(() => Date.now())
+  if (plan.code === FREE) return <FreeReview form={form} trialDays={trialDays} onEdit={onEdit} />
   const price = planPrice(plan, cycle)
   const gst = Math.round(price.perPeriod * gstRate) / 100
   const firstCharge = dateLabel(new Date(now + trialDays * 86400000), { day: 'numeric', month: 'short', year: 'numeric' })

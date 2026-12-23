@@ -71,6 +71,7 @@ const OrganisationSettingsPage = lazyPage(() => import('@/pages/settings/Organis
 const AuditLogPage = lazyPage(() => import('@/pages/settings/AuditLogPage'))
 const BillingPage = lazyPage(() => import('@/pages/settings/BillingPage'))
 const SignupPage = lazyPage(() => import('@/pages/auth/SignupPage'))
+const SetupPage = lazyPage(() => import('@/pages/onboarding/SetupPage'))
 const PlatformPlansPage = lazyPage(() => import('@/pages/platform/PlatformPlansPage'))
 const PlatformSettingsPage = lazyPage(() => import('@/pages/platform/PlatformSettingsPage'))
 const PlatformBillingPage = lazyPage(() => import('@/pages/platform/PlatformBillingPage'))
@@ -117,6 +118,8 @@ export default function App() {
             {/* First sign-in with a temporary password: outside the app shell */}
             <Route path="/change-password" element={<ChangePasswordPage forced />} />
             <Route path="/security/two-factor" element={<TwoFactorSetupPage />} />
+            {/* After sign-up: set up branches before entering the app. */}
+            <Route path="/setup" element={<RequirePermission perms={['settings.manage']}><SetupPage /></RequirePermission>} />
 
             <Route element={<AppShell />}>
               {/* Platform console (super admin) */}
@@ -163,13 +166,13 @@ export default function App() {
               <Route path="/approvals" element={<RequirePermission perms={['leaves.approve', 'exits.approve']}><ApprovalsPage /></RequirePermission>} />
 
               {/* Employee care */}
-              <Route path="/helpdesk" element={<HelpdeskPage />} />
-              <Route path="/helpdesk/:id" element={<TicketPage />} />
+              <Route path="/helpdesk" element={<RequireFeature feature="helpdesk"><HelpdeskPage /></RequireFeature>} />
+              <Route path="/helpdesk/:id" element={<RequireFeature feature="helpdesk"><TicketPage /></RequireFeature>} />
               <Route path="/announcements" element={<AnnouncementsPage />} />
 
               {/* Phase 2: Shifts */}
               <Route path="/shifts/roster" element={<RequirePermission perms={['attendance.view', 'shifts.manage']}><RequireFeature feature="shifts"><RosterPage /></RequireFeature></RequirePermission>} />
-              <Route path="/shifts/swaps" element={<RequireFeature feature="shifts"><ShiftSwapPage /></RequireFeature>} />
+              <Route path="/shifts/swaps" element={<RequireFeature feature="shift_swaps"><ShiftSwapPage /></RequireFeature>} />
               <Route path="/shifts/holidays" element={<HolidayPage />} />
 
               {/* Phase 3: Overtime */}
@@ -185,8 +188,8 @@ export default function App() {
               <Route path="/payroll/compliance" element={<RequirePermission perms={['payroll.view', 'payroll.manage', 'reports.view']}><RequireFeature feature="statutory"><CompliancePage /></RequireFeature></RequirePermission>} />
               <Route path="/payroll/loans" element={<RequireFeature feature="payroll"><LoansPage /></RequireFeature>} />
               <Route path="/payroll/bonus-arrears" element={<RequirePermission perms={['payroll.manage']}><RequireFeature feature="payroll"><BonusArrearsPage /></RequireFeature></RequirePermission>} />
-              <Route path="/payroll/tax-declaration" element={<RequireFeature feature="payroll"><TaxDeclarationPage /></RequireFeature>} />
-              <Route path="/payroll/tax-declarations" element={<RequirePermission perms={['payroll.manage']}><RequireFeature feature="payroll"><TaxReviewPage /></RequireFeature></RequirePermission>} />
+              <Route path="/payroll/tax-declaration" element={<RequireFeature feature="tax_declarations"><TaxDeclarationPage /></RequireFeature>} />
+              <Route path="/payroll/tax-declarations" element={<RequirePermission perms={['payroll.manage']}><RequireFeature feature="tax_declarations"><TaxReviewPage /></RequireFeature></RequirePermission>} />
 
               {/* Phase 4: Certificates */}
               <Route path="/certificates" element={<RequireFeature feature="certificates"><CertificatesPage /></RequireFeature>} />
@@ -195,8 +198,6 @@ export default function App() {
 
               {/* Phase 5+ stubs */}
               <Route path="/insights" element={<RequireFeature feature="insights"><AiInsightsPage /></RequireFeature>} />
-              <Route path="/settings/billing" element={<RequirePermission perms={['billing.manage']}><BillingPage /></RequirePermission>} />
-
               {/* Settings: every configuration page, with the settings menu beside it. */}
               <Route element={<SettingsLayout />}>
                 <Route path="/departments" element={<RequirePermission perms={['departments.manage']}><DepartmentsPage /></RequirePermission>} />
@@ -211,7 +212,7 @@ export default function App() {
                 <Route path="/settings/quick-setup" element={<RequirePermission perms={['settings.manage']}><QuickSetupPage /></RequirePermission>} />
                 <Route path="/settings/shifts" element={<RequirePermission perms={['shifts.manage']}><ShiftSettingsPage /></RequirePermission>} />
                 <Route path="/settings/branches" element={<RequirePermission perms={['settings.manage']}><BranchesPage /></RequirePermission>} />
-                <Route path="/settings/businesses" element={<RequirePermission perms={['settings.manage']}><BusinessesPage /></RequirePermission>} />
+                <Route path="/settings/businesses" element={<RequirePermission perms={['settings.manage']}><RequireFeature feature="multi_branch"><BusinessesPage /></RequireFeature></RequirePermission>} />
                 <Route path="/settings/approvals" element={<RequirePermission perms={['settings.manage', 'leaves.manage']}><ApprovalHierarchyPage /></RequirePermission>} />
                 <Route path="/settings/biometric" element={<RequirePermission perms={['settings.manage']}><RequireFeature feature="biometric"><BiometricSettingsPage /></RequireFeature></RequirePermission>} />
                 <Route path="/settings/punch-devices" element={<RequirePermission perms={['settings.manage', 'attendance.manage']}><KioskDevicesPage /></RequirePermission>} />
@@ -219,6 +220,7 @@ export default function App() {
                 <Route path="/settings/audit" element={<RequirePermission perms={['audit.view']}><RequireFeature feature="audit_log"><AuditLogPage /></RequireFeature></RequirePermission>} />
                 <Route path="/settings/notifications" element={<RequirePermission perms={['notifications.manage']}><NotificationSettingsPage /></RequirePermission>} />
                 <Route path="/settings/mail" element={<RequirePermission perms={['notifications.manage']}><WorkspaceMailPage /></RequirePermission>} />
+                <Route path="/settings/billing" element={<RequirePermission perms={['billing.manage']}><BillingPage /></RequirePermission>} />
               </Route>
 
               <Route path="/" element={<Navigate to="/dashboard" replace />} />

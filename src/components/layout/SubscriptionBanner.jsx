@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarClock, AlertTriangle, Lock } from 'lucide-react'
+import { CalendarClock, AlertTriangle, Lock, X } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 
@@ -10,8 +11,10 @@ import { useRole } from '@/hooks/useRole'
 export default function SubscriptionBanner() {
   const subscription = useAuthStore((s) => s.subscription)
   const { can, isPlatformAdmin } = useRole()
+  const dismissKey = `hrms-banner-dismissed:${subscription?.status}`
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(dismissKey) === '1')
 
-  if (!subscription || isPlatformAdmin || !can('billing.manage')) return null
+  if (!subscription || isPlatformAdmin || !can('billing.manage') || dismissed) return null
 
   const { status, trial_days_left: daysLeft, plan_confirmed: confirmed, plan_name: plan } = subscription
   let tone = null
@@ -20,11 +23,11 @@ export default function SubscriptionBanner() {
 
   if (status === 'trialing' && !confirmed && daysLeft !== null && daysLeft <= 7) {
     tone = 'bg-primary text-on-primary'
-    text = daysLeft === 0 ? `Your ${plan} trial ends today.` : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left in your ${plan} trial.`
-  } else if (status === 'expired') {
+    text = `${daysLeft === 0 ? `Your ${plan} trial ends today` : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left in your ${plan} trial`}. After that you move to the Free plan.`
+  } else if (status === 'expired' || status === 'cancelled') {
     tone = 'bg-slate-800 text-white'
     icon = Lock
-    text = 'Your trial has ended — payroll and other modules are paused. Attendance, leave and self-service keep working.'
+    text = 'You’re on the Free plan. Attendance, leave and employee records keep working; payroll, the mobile app and other paid modules are paused. Your data is kept.'
   } else if (status === 'past_due') {
     tone = 'bg-amber-500 text-amber-950'
     icon = AlertTriangle
@@ -39,8 +42,14 @@ export default function SubscriptionBanner() {
       <Icon size={15} className="shrink-0" />
       <span>{text}</span>
       <Link to="/settings/billing" className="rounded-lg bg-white/20 px-2.5 py-0.5 font-semibold hover:bg-white/30">
-        {status === 'past_due' ? 'Pay now' : 'Choose a plan'}
+        {status === 'past_due' ? 'Pay now' : 'See plans'}
       </Link>
+      {status !== 'past_due' && (
+        <button type="button" aria-label="Hide this message" onClick={() => { sessionStorage.setItem(dismissKey, '1'); setDismissed(true) }}
+          className="rounded p-1 opacity-80 hover:bg-white/20 hover:opacity-100">
+          <X size={14} />
+        </button>
+      )}
     </div>
   )
 }

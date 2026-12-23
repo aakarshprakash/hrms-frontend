@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Clock, CalendarDays, IndianRupee, Award, Building, Building2, ShieldCheck,
   Globe2, Inbox, Layers, Wallet, CalendarClock, Megaphone, Settings2, BarChart3, LayoutGrid, Landmark,
   LayoutTemplate, Network, Briefcase, MapPin, Crosshair, Tablet, Fingerprint, GitBranch, KeyRound, History,
-  BellRing, Mail,
+  BellRing, Mail, LifeBuoy, Sparkles, CreditCard,
 } from 'lucide-react'
 
 /*
@@ -11,9 +11,9 @@ import {
  * features (what the organisation has bought) -- the same rules the API
  * enforces. `perms` lists alternatives (any one grants access).
  *
- * Single-client mode (Grand Motors): Helpdesk, AI Insights, Shift Swaps, Tax
- * Declarations and Plan & Billing are left out of the menu. Their pages and
- * routes still exist; add the entries back to show them again.
+ * A module outside the plan is hidden, except from people who manage the
+ * subscription: they see it with a lock, and opening it shows what upgrading
+ * adds (RequireFeature).
  */
 export const SECTIONS = [
   {
@@ -23,6 +23,8 @@ export const SECTIONS = [
       { to: '/dashboard/owner', icon: Layers, label: 'Owner Dashboard', perms: ['dashboard.owner'] },
       { to: '/approvals', icon: Inbox, label: 'Approvals', perms: ['leaves.approve', 'exits.approve'], badge: 'approvals' },
       { to: '/announcements', icon: Megaphone, label: 'Announcements' },
+      { to: '/helpdesk', icon: LifeBuoy, label: 'Helpdesk', exact: false, feature: 'helpdesk' },
+      { to: '/insights', icon: Sparkles, label: 'AI Insights', perms: ['insights.view'], feature: 'insights' },
     ],
   },
   {
@@ -65,6 +67,7 @@ export const SECTIONS = [
         label: 'Shifts & Holidays', icon: CalendarClock, group: true, prefix: ['/shifts'],
         children: [
           { to: '/shifts/roster', label: 'Shift Roster', perms: ['attendance.view', 'shifts.manage'], feature: 'shifts' },
+          { to: '/shifts/swaps', label: 'Shift Swaps', feature: 'shift_swaps' },
           { to: '/shifts/holidays', label: 'Holidays' },
         ],
       },
@@ -83,13 +86,16 @@ export const SECTIONS = [
           { to: '/payroll/incentives', label: 'Incentives', perms: ['payroll.manage'] },
           { to: '/payroll/loans', label: 'Loans & Advances' },
           { to: '/payroll/bonus-arrears', label: 'Bonus & Arrears', perms: ['payroll.manage'] },
+          { to: '/payroll/tax-declarations', label: 'Tax Declarations', perms: ['payroll.manage'], feature: 'tax_declarations' },
+          { to: '/payroll/tax-declaration', label: 'My Tax Declaration', feature: 'tax_declarations' },
           { to: '/payroll/compliance', label: 'Compliance', perms: ['payroll.view', 'payroll.manage', 'reports.view'], feature: 'statutory' },
         ],
       },
       {
-        label: 'My Pay', icon: Wallet, group: true, prefix: ['/payroll/payslips', '/payroll/loans'], notPerms: ['payroll.view', 'payroll.manage'], feature: 'payroll',
+        label: 'My Pay', icon: Wallet, group: true, prefix: ['/payroll/payslips', '/payroll/loans', '/payroll/tax-declaration'], notPerms: ['payroll.view', 'payroll.manage'], feature: 'payroll',
         children: [
           { to: '/payroll/payslips', label: 'My Payslips' },
+          { to: '/payroll/tax-declaration', label: 'Tax Declaration', feature: 'tax_declarations' },
           { to: '/payroll/loans', label: 'Salary Advance & Loans' },
         ],
       },
@@ -116,7 +122,7 @@ export const SETTINGS_NAV = [
     label: 'Organisation',
     items: [
       { to: '/settings/branches', label: 'Branches', icon: Building2, perms: ['settings.manage'] },
-      { to: '/settings/businesses', label: 'Businesses', icon: Building, perms: ['settings.manage'] },
+      { to: '/settings/businesses', label: 'Businesses', icon: Building, perms: ['settings.manage'], feature: 'multi_branch' },
       { to: '/departments', label: 'Departments', icon: Network, perms: ['departments.manage'] },
       { to: '/designations', label: 'Designations', icon: Briefcase, perms: ['departments.manage'] },
       { to: '/work-locations', label: 'Work locations', icon: MapPin, perms: ['departments.manage'] },
@@ -154,6 +160,12 @@ export const SETTINGS_NAV = [
       { to: '/settings/mail', label: 'Mail server', icon: Mail, perms: ['notifications.manage'] },
     ],
   },
+  {
+    label: 'Subscription',
+    items: [
+      { to: '/settings/billing', label: 'Plan & billing', icon: CreditCard, perms: ['billing.manage'] },
+    ],
+  },
 ]
 
 const SETTINGS_PATHS = SETTINGS_NAV.flatMap((s) => s.items.map((i) => i.to))
@@ -178,13 +190,19 @@ export const PLATFORM_SECTION = {
   ],
 }
 
-/** Whether a nav item is available to this user and organisation. */
-export function isAllowed(item, { can, hasFeature }) {
-  if (item.feature && !hasFeature(item.feature)) return false
+/**
+ * Whether a nav item is available to this user and organisation. With
+ * `showLocked`, an item outside the plan still counts (see isLocked).
+ */
+export function isAllowed(item, { can, hasFeature, showLocked = false }) {
+  if (item.feature && !hasFeature(item.feature) && !showLocked) return false
   if (item.notPerms && can(...item.notPerms)) return false   // e.g. "My Payslips" only for non-payroll users
   if (item.perms && !can(...item.perms)) return false
   return true
 }
+
+/** In the menu but outside the plan: drawn with a lock, opens the upgrade prompt. */
+export const isLocked = (item, { hasFeature }) => Boolean(item.feature && !hasFeature(item.feature))
 
 /** Every page the user can open, flattened -- for search. */
 export function reachablePages(sections, ctx) {
