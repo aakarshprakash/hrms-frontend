@@ -77,11 +77,13 @@ export default function BiometricSettingsPage() {
       <ErrorBanner error={error} message={error ? 'Couldn’t load branches: you may not have access to biometric settings.' : undefined} className="mb-4" />
       {payload && live > 0 && schedulerStale && (
         <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <p className="font-semibold">Automatic sync is not running</p>
+          <p className="font-semibold">{payload.meta?.web_fallback ? 'The server’s scheduled tasks aren’t running' : 'Automatic sync is not running'}</p>
           <p className="mt-0.5">
             {lastRun ? `The server scheduler last ran ${ago(lastRun)}.` : 'The server scheduler has never run.'}{' '}
-            Punches arrive only when someone presses Sync. Ask your server admin to add a cron job that runs
-            {' '}<code className="rounded bg-amber-100 px-1">php artisan schedule:run</code> every minute.
+            {payload.meta?.web_fallback
+              ? 'Punches are still pulled from devices every 5 minutes while people use PeopleNex, but nightly jobs such as backups wait for the server. Ask whoever manages your hosting to add a cron job that runs '
+              : 'Punches arrive only when someone presses Sync. Ask your server admin to add a cron job that runs '}
+            <code className="rounded bg-amber-100 px-1">php artisan schedule:run</code> every minute.
           </p>
         </div>
       )}

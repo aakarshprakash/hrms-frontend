@@ -18,7 +18,10 @@ export async function addEmployee(page, p) {
   await page.getByLabel('Employee Code').fill(p.code)
   await page.getByLabel('Date of Joining').fill(p.joined ?? JOINING_DATE)
   const branch = page.getByRole('combobox', { name: 'Branch' })
-  if ((await branch.count()) && /Select branch/.test(await branch.innerText())) await pick(page, 'Branch', p.branch ?? 'Head Office')
+  // A branch asked for is always picked; otherwise only an empty one is filled (the owner's current branch is preselected).
+  if ((await branch.count()) && (p.branch ? !(await branch.innerText()).includes(p.branch) : /Select branch/.test(await branch.innerText()))) {
+    await pick(page, 'Branch', p.branch ?? 'Head Office')
+  }
   await page.getByRole('button', { name: 'Next' }).click()
   // Step 2: job details
   await expect(page.getByRole('heading', { name: 'Job Details' })).toBeVisible()

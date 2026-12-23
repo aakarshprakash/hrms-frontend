@@ -141,12 +141,12 @@ export default function TeamAttendancePage() {
           </div>
           {!isToday && <Button variant="ghost" size="sm" onClick={() => setDate(localToday())}>Today</Button>}
           {branches.length > 1 && (
-            <Select className="w-auto min-w-44" value={filterBranch} onChange={(e) => { setFilterBranch(e.target.value); setFilterDept('') }}>
+            <Select aria-label="Branch" className="w-auto min-w-44" value={filterBranch} onChange={(e) => { setFilterBranch(e.target.value); setFilterDept('') }}>
               <option value="">All branches</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           )}
-          <Select className="w-auto min-w-40" value={filterDept} onChange={(e) => setFilterDept(e.target.value)}>
+          <Select aria-label="Department" className="w-auto min-w-40" value={filterDept} onChange={(e) => setFilterDept(e.target.value)}>
             <option value="">All departments</option>
             {(Array.isArray(departments) ? departments : []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </Select>

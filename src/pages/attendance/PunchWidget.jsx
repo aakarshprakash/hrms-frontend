@@ -11,9 +11,10 @@ function getLocation() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) { resolve({}); return }
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) }),
       () => resolve({}),
-      { timeout: 5000 }
+      // GPS where the device has it; the server is told how precise the fix is.
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 30000 }
     )
   })
 }

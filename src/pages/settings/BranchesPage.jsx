@@ -22,15 +22,16 @@ function BranchModal({ branch, businesses, onClose, onSaved }) {
     payroll_days_in_month: branch.payroll_days_in_month ?? 30, week_off_days: branch.week_off_days ?? [0, 6],
     salary_debit_account: branch.salary_debit_account ?? '',
     missing_day_policy: branch.attendance_settings?.missing_day_policy ?? 'lop',
-  } : { ...EMPTY, business_id: businesses.length === 1 ? businesses[0].id : '', missing_day_policy: 'lop' }))
+    late_marks_per_half_day: branch.attendance_settings?.late_marks_per_half_day ?? 0,
+  } : { ...EMPTY, business_id: '', missing_day_policy: 'lop', late_marks_per_half_day: 0 }))
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const toggleDay = (d) => setForm((f) => ({ ...f, week_off_days: f.week_off_days.includes(d) ? f.week_off_days.filter((x) => x !== d) : [...f.week_off_days, d].sort() }))
 
   const save = useMutation({
     mutationFn: () => {
-      const { missing_day_policy, ...rest } = form
+      const { missing_day_policy, late_marks_per_half_day, ...rest } = form
       // backend merges attendance_settings, so sending only this key keeps geofence/late-mark settings
-      const body = { ...rest, business_id: form.business_id ? Number(form.business_id) : null, payroll_days_in_month: Number(form.payroll_days_in_month) || 30, attendance_settings: { missing_day_policy } }
+      const body = { ...rest, business_id: form.business_id ? Number(form.business_id) : null, payroll_days_in_month: Number(form.payroll_days_in_month) || 30, attendance_settings: { missing_day_policy, late_marks_per_half_day: Number(late_marks_per_half_day) || 0 } }
       return branch ? branchApi.update(branch.id, body) : branchApi.create(body)
     },
     onSuccess: onSaved,
@@ -87,6 +88,9 @@ function BranchModal({ branch, businesses, onClose, onSaved }) {
             <option value="lop">Unpaid (loss of pay)</option>
             <option value="paid">Paid</option>
           </Select>
+        </Field>
+        <Field label="Late marks per half-day cut" hint="Every this many late arrivals in a month deducts half a day's pay. 0 means late arrivals are only flagged." className="sm:w-1/2">
+          <Input type="number" min={0} max={31} value={form.late_marks_per_half_day} onChange={set('late_marks_per_half_day')} />
         </Field>
         <Field label="Salary debit account" hint="The company account salaries are paid from. Printed on the bank sheet and request letter." className="sm:w-1/2">
           <Input inputMode="numeric" value={form.salary_debit_account} onChange={set('salary_debit_account')} placeholder="68560500000008" />

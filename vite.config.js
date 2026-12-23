@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -83,7 +84,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         // 127.0.0.1, not localhost: on Windows localhost tries IPv6 ::1 first, adding ~200 ms to every proxied call.
-        target: 'http://127.0.0.1:8001',
+        target: process.env.VITE_API_PROXY || 'http://127.0.0.1:8001',
         changeOrigin: true,
       },
     },

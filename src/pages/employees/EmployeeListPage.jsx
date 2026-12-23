@@ -128,12 +128,12 @@ export default function EmployeeListPage() {
             <Input className="pl-9" placeholder="Search name, code, email or phone" aria-label="Search employees" value={search} onChange={reset('q')} />
           </div>
           {branches.length > 1 && (
-            <Select className="min-w-0 flex-1 sm:w-auto sm:min-w-40 sm:flex-none" value={filterBranch} onChange={(e) => update({ branch_id: e.target.value, department_id: null, page: null })}>
+            <Select aria-label="Branch" className="min-w-0 flex-1 sm:w-auto sm:min-w-40 sm:flex-none" value={filterBranch} onChange={(e) => update({ branch_id: e.target.value, department_id: null, page: null })}>
               <option value="">All branches</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           )}
-          <Select className="min-w-0 flex-1 sm:w-auto sm:min-w-40 sm:flex-none" value={filterDept} onChange={reset('department_id')}>
+          <Select aria-label="Department" className="min-w-0 flex-1 sm:w-auto sm:min-w-40 sm:flex-none" value={filterDept} onChange={reset('department_id')}>
             <option value="">All departments</option>
             {(Array.isArray(departments) ? departments : []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </Select>

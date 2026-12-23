@@ -38,13 +38,44 @@ test.describe('Flow 1: company signup and setup', () => {
     await page.getByRole('button', { name: /Continue/ }).click()
 
     await expect(page.getByRole('heading', { name: 'Choose your plan' })).toBeVisible()
+    // SaaS: Free is the default plan, with the full trial first.
+    await expect(page.getByText('Free forever').first()).toBeVisible()
     await shot(page, FLOW, 'signup-plan')
     await page.getByRole('button', { name: /Continue/ }).click()
 
     await expect(page.getByText(run.company).first()).toBeVisible()
     await shot(page, FLOW, 'signup-review')
-    await page.getByRole('button', { name: /Start free trial/ }).click()
+    await page.getByRole('button', { name: /Create free account/ }).click()
+    await expect(page).toHaveURL(/\/setup$/, { timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'Where do your people work?' })).toBeVisible()
+    await shot(page, FLOW, 'setup-landing')
+  })
+
+  test('1.1b branch setup: one branch on the company, one under a separate company', async ({ page }) => {
+    const run = loadRun()
+    // The browser context of 1.1 is gone: sign in, then open the setup step.
+    await login(page, run.people.admin.email, run.password)
+    await page.goto('/setup')
+    await expect(page.getByRole('heading', { name: 'Where do your people work?' })).toBeVisible()
+    await page.getByRole('button', { name: /Add another branch/ }).click()
+    await page.getByLabel('Branch name').last().fill('QA Workshop Kannur')
+    await page.getByLabel('City').last().fill('Kannur')
+    await page.getByText('A separate company').last().click()
+    await page.getByLabel('Company name').last().fill('QA Motors Kannur')
+    await page.getByLabel('PAN').last().fill('aaacq1234k')
+    await expect(page.getByLabel('PAN').last()).toHaveValue('AAACQ1234K')
+    await shot(page, FLOW, 'setup-two-branches')
+    await page.getByRole('button', { name: 'Save branches' }).click()
     await expect(page).toHaveURL(/\/settings\/quick-setup/, { timeout: 30_000 })
+
+    // Saved as asked: Head Office on the organisation's details, Kannur on its own company.
+    const branches = await page.evaluate(async () => {
+      const token = JSON.parse(localStorage.getItem('hrms-auth')).state.token
+      const r = await fetch('/api/branches', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } })
+      return (await r.json()).data.map((b) => ({ name: b.name, business_id: b.business_id }))
+    })
+    expect(branches.find((b) => b.name === 'Head Office').business_id).toBeNull()
+    expect(branches.find((b) => b.name === 'QA Workshop Kannur').business_id).not.toBeNull()
     await shot(page, FLOW, 'quick-setup-landing')
   })
 
@@ -108,8 +139,13 @@ test.describe('Flow 1: company signup and setup', () => {
     await page.getByRole('button', { name: 'Add shift' }).click()
     const dlg = page.getByRole('dialog', { name: 'New shift' })
     await dlg.getByLabel('Shift name').fill('QA General')
-    await dlg.getByLabel('Starts').fill('09:00')
-    await dlg.getByLabel('Ends').fill('18:00')
+    // 12-hour pickers: hour, minute, AM/PM.
+    await dlg.getByLabel('Starts at hour').selectOption('9')
+    await dlg.getByLabel('Starts at minute').selectOption('0')
+    await dlg.getByRole('group', { name: 'Starts at' }).getByRole('button', { name: 'AM' }).click()
+    await dlg.getByLabel('Ends at hour').selectOption('6')
+    await dlg.getByLabel('Ends at minute').selectOption('0')
+    await dlg.getByRole('group', { name: 'Ends at' }).getByRole('button', { name: 'PM' }).click()
     // Owner may be viewing "All branches": then Branch starts empty and must be chosen.
     if (!(await dlg.getByRole('combobox', { name: 'Branch' }).innerText()).trim()) await pick(dlg, 'Branch', 'Head Office')
     await submitAndWait(page, dlg.getByRole('button', { name: 'Create shift' }), '/shifts')

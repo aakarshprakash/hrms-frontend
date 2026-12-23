@@ -25,7 +25,8 @@ const ENTITY_FIELDS = ['name', 'legal_name', 'pan', 'tan', 'gstin', 'pf_establis
 let seq = 0
 const nextKey = (p) => `${p}${++seq}`
 const blankEntity = (name = '') => ({ key: nextKey('e'), id: null, ...Object.fromEntries(ENTITY_FIELDS.map((f) => [f, ''])), name })
-const newBranch = () => ({ key: nextKey('n'), id: null, name: '', city: '', state: '', address_line1: '', entity: 'same' })
+// A new branch starts in the first branch's state (most branches share it); it can be changed.
+const newBranch = (state = '') => ({ key: nextKey('n'), id: null, name: '', city: '', state, address_line1: '', entity: 'same' })
 
 function fromServer(branches, businesses) {
   const entities = Object.fromEntries(businesses.map((b) => [`b${b.id}`, {
@@ -158,7 +159,7 @@ function SetupForm({ initial, companyName, onDone }) {
             ))}
           </ol>
 
-          <button type="button" onClick={() => setRows((rs) => [...rs, newBranch()])}
+          <button type="button" onClick={() => setRows((rs) => [...rs, newBranch(rs[0]?.state ?? '')])}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong py-3.5 text-sm font-medium text-fg-muted transition-colors hover:border-primary hover:text-primary">
             <Plus size={16} aria-hidden="true" /> Add another branch
           </button>

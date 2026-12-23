@@ -49,7 +49,7 @@ const PRESETS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['this_week', '
 
 const STATUS_TONE = {
   present: 'green', late: 'amber', half_day: 'amber', absent: 'red', on_leave: 'purple', weekly_off: 'slate', holiday: 'teal', not_marked: 'slate',
-  Inside: 'green', Outside: 'red', Exempt: 'amber',
+  Inside: 'green', Outside: 'red', 'Field (anywhere)': 'blue', 'No location': 'amber',
 }
 const CODE_STYLE = {
   P: 'text-emerald-700', HD: 'bg-amber-50 text-amber-700', A: 'bg-rose-50 font-semibold text-rose-700', L: 'bg-violet-50 text-violet-700',
@@ -97,7 +97,7 @@ export default function AttendanceReportsHub() {
 
   const exporter = useMutation({
     mutationFn: (format) => attendanceApi.reportExport(type, { ...query, format })
-      .then((res) => saveBlob(res.data, `${type.replace('_', '-')}-${query.from}-to-${query.to}.${format}`, format === 'pdf' ? 'application/pdf' : 'text/csv')),
+      .then((res) => saveBlob(res.data, `${type.replace('_', '-')}-${query.from}-to-${query.to}.${format}`, format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')),
   })
 
   const activePreset = PRESETS.find(([k]) => { const [f, t] = presetRange(k); return f === filters.from && t === filters.to })?.[0]
@@ -106,7 +106,8 @@ export default function AttendanceReportsHub() {
     <div className="space-y-5">
       <PageHeader icon={FileBarChart2} title="Attendance reports" subtitle="One place for every attendance report — any date range, export to Excel or PDF."
         actions={<>
-          <Button variant="secondary" icon={FileSpreadsheet} loading={exporter.isPending && exporter.variables === 'csv'} onClick={() => exporter.mutate('csv')}>Excel (CSV)</Button>
+          <Button variant="secondary" icon={FileSpreadsheet} loading={exporter.isPending && exporter.variables === 'xlsx'} onClick={() => exporter.mutate('xlsx')}
+            title={type === 'daily' ? 'One tab per day, plus a summary tab' : undefined}>Excel</Button>
           <Button icon={FileDown} loading={exporter.isPending && exporter.variables === 'pdf'} onClick={() => exporter.mutate('pdf')}>PDF</Button>
         </>} />
 
