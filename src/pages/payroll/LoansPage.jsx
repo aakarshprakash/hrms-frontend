@@ -7,8 +7,9 @@ import { useRole } from '@/hooks/useRole'
 import { money, dateLabel, MONTHS } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import {
-  PageHeader, Card, Button, StatCard, Table, StatusPill, EmptyState, Modal, Field, Input, Select, Textarea, ErrorBanner, Tabs,
+  PageHeader, Card, Button, StatCard, Table, StatusPill, EmptyState, Modal, Field, Input, Select, Textarea, ErrorBanner, Tabs, QueryError,
 } from '@/components/ui/kit'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import EmployeePicker from '@/components/ui/EmployeePicker'
 import AdvanceRequests from '@/components/payroll/AdvanceRequests'
 
@@ -55,10 +56,10 @@ export default function LoansPage() {
           <Table rows={rows} onRowClick={(r) => setOpenId(r.id)}
             empty={<EmptyState icon={HandCoins} title="No loans here" description={manage ? 'Record a loan or salary advance to start recovering it through payroll.' : 'You have no loans or advances.'} />}
             columns={[
-              ...(manage ? [{ key: 'employee', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.employee?.name}</p><p className="text-xs text-slate-400">{r.employee?.employee_code}</p></div> }] : []),
+              ...(manage ? [{ key: 'employee', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.employee?.name}</p><p className="text-xs text-slate-500">{r.employee?.employee_code}</p></div> }] : []),
               { key: 'type', label: 'Type', render: (r) => <span className="capitalize">{r.type === 'advance' ? 'Salary advance' : 'Loan'}</span> },
               { key: 'principal', label: 'Amount', align: 'right', render: (r) => money(r.principal) },
-              { key: 'emi', label: 'Instalment', align: 'right', render: (r) => <span>{money(r.emi)} <span className="text-xs text-slate-400">× {r.tenure_months}</span></span> },
+              { key: 'emi', label: 'Instalment', align: 'right', render: (r) => <span>{money(r.emi)} <span className="text-xs text-slate-500">× {r.tenure_months}</span></span> },
               { key: 'start', label: 'From', render: (r) => `${MONTHS[r.start_month - 1].slice(0, 3)} ${r.start_year}` },
               { key: 'recovered', label: 'Recovered', align: 'right', render: (r) => money(r.recovered) },
               { key: 'outstanding', label: 'Balance', align: 'right', render: (r) => <span className="font-semibold text-slate-900">{money(r.outstanding)}</span> },
@@ -135,16 +136,18 @@ function NewLoanModal({ onClose }) {
 
 function LoanDetail({ id, manage, onClose }) {
   const qc = useQueryClient()
-  const { data: loan, isLoading } = useQuery({ queryKey: ['loan', id], queryFn: () => loanApi.get(id).then((r) => r.data.data) })
+  const { data: loan, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({ queryKey: ['loan', id], queryFn: () => loanApi.get(id).then((r) => r.data.data) })
   const [repay, setRepay] = useState({ amount: '', method: 'cash', note: '' })
   const [emi, setEmi] = useState('')
+  const [cancelling, setCancelling] = useState(false)
   const done = () => { qc.invalidateQueries({ queryKey: ['loans'] }); qc.invalidateQueries({ queryKey: ['loan', id] }) }
   const pay = useMutation({ mutationFn: () => loanApi.repay(id, repay), onSuccess: () => { setRepay({ amount: '', method: 'cash', note: '' }); done() } })
-  const update = useMutation({ mutationFn: (data) => loanApi.update(id, data), onSuccess: () => { setEmi(''); done() } })
+  const update = useMutation({ mutationFn: (data) => loanApi.update(id, data), onSuccess: () => { setEmi(''); setCancelling(false); done() } })
 
   return (
+    <>
     <Modal title={loan ? `${loan.type === 'advance' ? 'Salary advance' : 'Loan'} · ${loan.employee?.name}` : 'Loan'} onClose={onClose} size="xl">
-      {isLoading || !loan ? <div className="flex justify-center py-12"><Spinner className="h-6 w-6" /></div> : (
+      {loadError && !loan ? <QueryError title="Couldn’t load this loan" onRetry={reload} retrying={reloading} error={loadError} /> : isLoading || !loan ? <div className="flex justify-center py-12"><Spinner className="h-6 w-6" /></div> : (
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-4">
             {[['Amount', money(loan.principal)], ['To recover', money(loan.total_payable)], ['Recovered', money(loan.recovered)], ['Balance', money(loan.outstanding)]].map(([l, v]) => (
@@ -156,7 +159,7 @@ function LoanDetail({ id, manage, onClose }) {
           <div className="grid gap-5 lg:grid-cols-2">
             <div>
               <p className="mb-2 text-sm font-semibold text-slate-900">Recovered</p>
-              <Table rows={loan.recoveries} empty={<p className="px-4 py-6 text-center text-xs text-slate-400">Nothing recovered yet.</p>}
+              <Table rows={loan.recoveries} empty={<p className="px-4 py-6 text-center text-xs text-slate-500">Nothing recovered yet.</p>}
                 columns={[
                   { key: 'recovered_on', label: 'Date', render: (r) => dateLabel(r.recovered_on) },
                   { key: 'method', label: 'How', render: (r) => METHOD[r.method] ?? r.method },
@@ -165,7 +168,7 @@ function LoanDetail({ id, manage, onClose }) {
             </div>
             <div>
               <p className="mb-2 text-sm font-semibold text-slate-900">Upcoming instalments</p>
-              <Table rows={loan.schedule.map((s) => ({ ...s, id: s.month }))} empty={<p className="px-4 py-6 text-center text-xs text-slate-400">Nothing left to recover.</p>}
+              <Table rows={loan.schedule.map((s) => ({ ...s, id: s.month }))} empty={<p className="px-4 py-6 text-center text-xs text-slate-500">Nothing left to recover.</p>}
                 columns={[
                   { key: 'label', label: 'Payroll month' },
                   { key: 'amount', label: 'Instalment', align: 'right', render: (r) => money(r.amount, { paise: true }) },
@@ -196,7 +199,7 @@ function LoanDetail({ id, manage, onClose }) {
                 </div>
                 {loan.recovered === 0 && (
                   <Button size="sm" variant="ghost" icon={Ban} loading={update.isPending && update.variables?.status}
-                    onClick={() => { if (confirm('Cancel this loan? Nothing has been recovered yet.')) update.mutate({ status: 'cancelled' }) }}>Cancel loan</Button>
+                    onClick={() => setCancelling(true)}>Cancel loan</Button>
                 )}
               </div>
               <ErrorBanner error={pay.error ?? update.error} message={(pay.error ?? update.error) ? apiError(pay.error ?? update.error) : undefined} className="lg:col-span-2" />
@@ -205,5 +208,9 @@ function LoanDetail({ id, manage, onClose }) {
         </div>
       )}
     </Modal>
+    {cancelling && <ConfirmDialog danger title="Cancel this loan?" message="Nothing has been recovered yet. No further instalments will be deducted."
+      confirmLabel="Cancel loan" cancelLabel="Keep loan" isPending={update.isPending} error={update.error}
+      onConfirm={() => update.mutate({ status: 'cancelled' })} onCancel={() => setCancelling(false)} />}
+    </>
   )
 }

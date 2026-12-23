@@ -8,9 +8,41 @@ import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
-import { PageHeader, Card, Button, IconButton, Modal, Field, Input, Select, EmptyState, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, Button, IconButton, Modal, Field, Input, Select, EmptyState, ErrorBanner, fieldClass } from '@/components/ui/kit'
+import { clock12 } from '@/lib/format'
 
-const hhmm = (v) => (v ? v.slice(0, 5) : '—')
+const hhmm = clock12
+const pad = (n) => String(n).padStart(2, '0')
+
+/** 12-hour time picker over an "HH:MM" (24h) value: hour, minute, AM/PM. */
+function TimePicker12({ label, value, onChange }) {
+  const [h24, m] = (value || '09:00').split(':').map(Number)
+  const pm = h24 >= 12
+  const h12 = h24 % 12 || 12
+  const emit = (h, min, isPm) => onChange(`${pad((h % 12) + (isPm ? 12 : 0))}:${pad(min)}`)
+  const minutes = Array.from({ length: 12 }, (_, i) => i * 5)
+  if (!minutes.includes(m)) minutes.push(m) // keep an existing odd minute like 9:07
+  const sel = cn(fieldClass, 'w-auto px-2 tabular-nums')
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-1.5">
+      <select aria-label={`${label} hour`} className={sel} value={h12} onChange={(e) => emit(Number(e.target.value), m, pm)}>
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => <option key={h} value={h}>{h}</option>)}
+      </select>
+      <span className="text-slate-400">:</span>
+      <select aria-label={`${label} minute`} className={sel} value={m} onChange={(e) => emit(h12, Number(e.target.value), pm)}>
+        {minutes.sort((a, b) => a - b).map((x) => <option key={x} value={x}>{pad(x)}</option>)}
+      </select>
+      <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-white p-0.5 shadow-sm">
+        {['AM', 'PM'].map((p) => (
+          <button key={p} type="button" aria-pressed={(p === 'PM') === pm} onClick={() => emit(h12, m, p === 'PM')}
+            className={cn('rounded-md px-2.5 py-1 text-xs font-semibold', (p === 'PM') === pm ? 'bg-primary text-white' : 'text-slate-600 hover:bg-slate-50')}>
+            {p}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function workingHours(start, end, breakMin) {
   if (!start || !end) return null
@@ -24,100 +56,106 @@ function workingHours(start, end, breakMin) {
   return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
-const RULES = [
-  ['code', 'Short code', 'text', 'Shown on the roster, e.g. GEN'],
-  ['early_exit_grace_minutes', 'Early-exit grace (min)', 'number', 'Leaving this early isn’t flagged'],
-  ['half_day_threshold_minutes', 'Half day below (min worked)', 'number', 'Blank = half the shift'],
-  ['absent_threshold_minutes', 'Absent below (min worked)', 'number', 'Blank = never, e.g. 120'],
-  ['ot_threshold_minutes', 'Overtime after (min extra)', 'number', 'Blank = no overtime tracking'],
-  ['punch_window_before_minutes', 'Punches accepted from (min before start)', 'number', 'Default 180'],
-  ['punch_window_after_minutes', 'Punches accepted until (min after end)', 'number', 'Default 360 — covers night shifts'],
-]
+const toHours = (min) => (min === null || min === undefined || min === '' ? '' : String(Math.round((min / 60) * 100) / 100))
+const toMinutes = (h) => (h === '' || h === null ? null : Math.round(Number(h) * 60))
 
 function ShiftModal({ initial, branches, activeBranchId, onSave, onClose, saving, error }) {
-  const [base, setBase] = useState({
+  const [f, setF] = useState({
     name: initial?.name ?? '',
-    branch_id: initial?.branch_id ?? activeBranchId ?? '',
+    branch_id: initial?.branch_id ?? activeBranchId ?? (branches.length === 1 ? branches[0].id : ''),
     start_time: initial?.start_time?.slice(0, 5) ?? '09:00',
     end_time: initial?.end_time?.slice(0, 5) ?? '18:00',
     break_minutes: initial?.break_minutes ?? 30,
     grace_minutes: initial?.grace_minutes ?? 10,
-  })
-  const [rules, setRules] = useState({
     code: initial?.code ?? '',
     color: initial?.color ?? '#2a78d6',
     early_exit_grace_minutes: initial?.early_exit_grace_minutes ?? 0,
-    half_day_threshold_minutes: initial?.half_day_threshold_minutes ?? '',
-    absent_threshold_minutes: initial?.absent_threshold_minutes ?? '',
+    half_day_hours: toHours(initial?.half_day_threshold_minutes),
+    absent_hours: toHours(initial?.absent_threshold_minutes),
     ot_threshold_minutes: initial?.ot_threshold_minutes ?? '',
-    punch_window_before_minutes: initial?.punch_window_before_minutes ?? 180,
-    punch_window_after_minutes: initial?.punch_window_after_minutes ?? 360,
+    punch_before_hours: toHours(initial?.punch_window_before_minutes ?? 180),
+    punch_after_hours: toHours(initial?.punch_window_after_minutes ?? 360),
   })
-  const [showRules, setShowRules] = useState(false)
-  const setB = (k) => (e) => setBase((f) => ({ ...f, [k]: e.target.value }))
-  const setR = (k) => (e) => setRules((r) => ({ ...r, [k]: e.target.value }))
-  const optional = (v) => (v === '' || v === null ? null : Number(v))
-  const preview = workingHours(base.start_time, base.end_time, Number(base.break_minutes))
+  const [more, setMore] = useState(false)
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e?.target ? e.target.value : e }))
+  const preview = workingHours(f.start_time, f.end_time, Number(f.break_minutes))
+  const overnight = f.end_time <= f.start_time
+  const showBranch = branches.length > 1 || !f.branch_id
 
   function submit(e) {
     e.preventDefault()
-    if (!base.name.trim() || !base.branch_id) return
+    if (!f.name.trim() || !f.branch_id) return
     onSave({
-      name: base.name.trim(),
-      branch_id: Number(base.branch_id),
-      start_time: base.start_time,
-      end_time: base.end_time,
-      break_minutes: Number(base.break_minutes),
-      grace_minutes: Number(base.grace_minutes),
-      code: rules.code || null,
-      color: rules.color || null,
-      early_exit_grace_minutes: Number(rules.early_exit_grace_minutes) || 0,
-      half_day_threshold_minutes: optional(rules.half_day_threshold_minutes),
-      absent_threshold_minutes: optional(rules.absent_threshold_minutes),
-      ot_threshold_minutes: optional(rules.ot_threshold_minutes),
-      punch_window_before_minutes: Number(rules.punch_window_before_minutes) || 180,
-      punch_window_after_minutes: Number(rules.punch_window_after_minutes) || 360,
+      name: f.name.trim(),
+      branch_id: Number(f.branch_id),
+      start_time: f.start_time,
+      end_time: f.end_time,
+      break_minutes: Number(f.break_minutes) || 0,
+      grace_minutes: Number(f.grace_minutes) || 0,
+      code: f.code || null,
+      color: f.color || null,
+      early_exit_grace_minutes: Number(f.early_exit_grace_minutes) || 0,
+      half_day_threshold_minutes: toMinutes(f.half_day_hours),
+      absent_threshold_minutes: toMinutes(f.absent_hours),
+      ot_threshold_minutes: f.ot_threshold_minutes === '' ? null : Number(f.ot_threshold_minutes),
+      punch_window_before_minutes: toMinutes(f.punch_before_hours) || 180,
+      punch_window_after_minutes: toMinutes(f.punch_after_hours) || 360,
     })
   }
 
   return (
-    <Modal size="lg" title={initial ? `Edit ${initial.name}` : 'New shift'} subtitle="Timings decide late marks, half days and overtime for everyone on this shift." onClose={onClose}
+    <Modal size="lg" title={initial ? `Edit ${initial.name} shift` : 'New shift'} onClose={onClose}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="shift-form" loading={saving}>{initial ? 'Save changes' : 'Create shift'}</Button></>}>
-      <form id="shift-form" onSubmit={submit} className="space-y-4">
+      <form id="shift-form" onSubmit={submit} className="space-y-5">
         <ErrorBanner error={error} />
+        <div className={cn('grid gap-4', showBranch && 'sm:grid-cols-2')}>
+          <Field label="Shift name" required><Input required autoFocus value={f.name} onChange={set('name')} placeholder="e.g. General, Morning, Night" /></Field>
+          {showBranch && (
+            <Field label="Branch" required>
+              <Select required value={f.branch_id} onChange={set('branch_id')}>
+                <option value="">Select branch</option>
+                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </Select>
+            </Field>
+          )}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Shift name" required><Input required autoFocus value={base.name} onChange={setB('name')} placeholder="e.g. General, Morning, Night" /></Field>
-          <Field label="Branch" required>
-            <Select required value={base.branch_id} onChange={setB('branch_id')}>
-              <option value="">Select branch</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Starts" required><Input type="time" required value={base.start_time} onChange={setB('start_time')} /></Field>
-          <Field label="Ends" required><Input type="time" required value={base.end_time} onChange={setB('end_time')} /></Field>
-          <Field label="Break (minutes)" hint="Subtracted from working time and overtime."><Input type="number" min={0} max={120} value={base.break_minutes} onChange={setB('break_minutes')} /></Field>
-          <Field label="Grace period (minutes)" hint="Check-ins within this window aren’t marked late."><Input type="number" min={0} max={60} value={base.grace_minutes} onChange={setB('grace_minutes')} /></Field>
+          <Field label="Starts at"><TimePicker12 label="Starts at" value={f.start_time} onChange={set('start_time')} /></Field>
+          <Field label="Ends at"><TimePicker12 label="Ends at" value={f.end_time} onChange={set('end_time')} /></Field>
         </div>
 
         {preview && (
-          <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-inset ring-slate-200">
-            <Clock size={13} className="text-blue-600" />
-            <strong className="text-slate-900">{hhmm(base.start_time)} – {hhmm(base.end_time)}</strong> · {preview} working
-            {Number(base.break_minutes) > 0 && <span className="text-slate-400">({base.break_minutes}m break)</span>}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-blue-50 px-3 py-2 text-sm text-slate-700">
+            <Clock size={14} className="text-blue-600" />
+            <strong className="text-slate-900">{hhmm(f.start_time)} – {hhmm(f.end_time)}</strong>
+            <span>· {preview} of work{Number(f.break_minutes) > 0 && ` after a ${f.break_minutes} min break`}</span>
+            {overnight && <span className="text-amber-700">· ends the next day</span>}
           </div>
         )}
 
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Break (minutes)"><Input type="number" min={0} max={240} value={f.break_minutes} onChange={set('break_minutes')} /></Field>
+          <Field label="Late after (minutes)" hint={`Coming in after ${hhmm(addMinutes(f.start_time, f.grace_minutes))} is marked late.`}>
+            <Input type="number" min={0} max={120} value={f.grace_minutes} onChange={set('grace_minutes')} />
+          </Field>
+        </div>
+
         <div className="rounded-lg border border-slate-200">
-          <button type="button" onClick={() => setShowRules((v) => !v)} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[14px] font-medium text-slate-700">
-            Attendance rules <span className="flex items-center gap-1 text-xs font-normal text-slate-500">half day, absent, overtime, punch window<ChevronDown size={14} className={cn('transition-transform', showRules && 'rotate-180')} /></span>
+          <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-slate-700">
+            More settings <span className="flex items-center gap-1 text-xs font-normal text-slate-500">optional<ChevronDown size={14} className={cn('transition-transform', more && 'rotate-180')} /></span>
           </button>
-          {showRules && (
+          {more && (
             <div className="grid gap-4 border-t border-slate-200 p-4 sm:grid-cols-2">
-              {RULES.map(([key, label, type, hint]) => (
-                <Field key={key} label={label} hint={hint}><Input type={type} min={0} value={rules[key] ?? ''} onChange={setR(key)} /></Field>
-              ))}
+              <Field label="Half day if worked less than (hours)" hint="Leave blank for half the shift."><Input type="number" min={0} step="0.5" value={f.half_day_hours} onChange={set('half_day_hours')} /></Field>
+              <Field label="Absent if worked less than (hours)" hint="Leave blank to never mark absent this way."><Input type="number" min={0} step="0.5" value={f.absent_hours} onChange={set('absent_hours')} /></Field>
+              <Field label="Overtime after extra (minutes)" hint="Leave blank to not track overtime."><Input type="number" min={0} value={f.ot_threshold_minutes} onChange={set('ot_threshold_minutes')} /></Field>
+              <Field label="Can leave early by (minutes)" hint="Leaving this early isn’t flagged."><Input type="number" min={0} value={f.early_exit_grace_minutes} onChange={set('early_exit_grace_minutes')} /></Field>
+              <Field label="Accept punches from (hours before start)"><Input type="number" min={0} step="0.5" value={f.punch_before_hours} onChange={set('punch_before_hours')} /></Field>
+              <Field label="Accept punches until (hours after end)"><Input type="number" min={0} step="0.5" value={f.punch_after_hours} onChange={set('punch_after_hours')} /></Field>
+              <Field label="Short code" hint="Shown on the roster, e.g. GEN"><Input value={f.code} maxLength={10} onChange={set('code')} /></Field>
               <Field label="Roster colour">
-                <input type="color" value={rules.color} onChange={setR('color')} className="h-9 w-16 cursor-pointer rounded-lg border border-slate-200 bg-white" />
+                <input type="color" value={f.color} onChange={set('color')} className="h-9 w-16 cursor-pointer rounded-lg border border-slate-300 bg-white shadow-sm" />
               </Field>
             </div>
           )}
@@ -125,6 +163,12 @@ function ShiftModal({ initial, branches, activeBranchId, onSave, onClose, saving
       </form>
     </Modal>
   )
+}
+
+function addMinutes(hm, min) {
+  const [h, m] = hm.split(':').map(Number)
+  const t = (h * 60 + m + (Number(min) || 0)) % 1440
+  return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`
 }
 
 /** Work shifts per branch: timings, grace and the attendance rules they apply. */
@@ -187,7 +231,7 @@ export default function ShiftSettingsPage() {
                       {(shift.code || shift.name?.[0] || '?').slice(0, 3).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-[16px] font-semibold text-slate-900">{shift.name}</h3>
+                      <h3 className="truncate text-base font-semibold text-slate-900">{shift.name}</h3>
                       <p className="truncate text-xs text-slate-500">{shift.branch?.name ?? '—'}</p>
                     </div>
                     {canManageEmployees && (
@@ -198,7 +242,7 @@ export default function ShiftSettingsPage() {
                     )}
                   </div>
                   <div className="px-5 pb-4">
-                    <p className="text-[22px] font-semibold tabular-nums tracking-tight text-slate-900">{hhmm(shift.start_time)} – {hhmm(shift.end_time)}</p>
+                    <p className="text-xl font-semibold tabular-nums tracking-tight text-slate-900">{hhmm(shift.start_time)} – {hhmm(shift.end_time)}</p>
                     <p className="text-xs text-slate-500">{hrs ? `${hrs} working` : ''}{shift.break_minutes ? ` · ${shift.break_minutes}m break` : ''} · {shift.grace_minutes ?? 0}m grace</p>
                   </div>
                   {canManageEmployees && (
@@ -212,7 +256,7 @@ export default function ShiftSettingsPage() {
           </div>
         )}
 
-      <div className="mt-6 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+      <div className="mt-6 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 shadow-sm">
         <Info size={15} className="mt-0.5 shrink-0 text-blue-600" />
         <p>Rosters override the assigned shift for specific days. People without an assigned shift follow their branch’s default shift.</p>
       </div>
@@ -236,7 +280,7 @@ export default function ShiftSettingsPage() {
             <Button variant="danger" icon={Trash2} loading={deleteMut.isPending} onClick={() => deleteMut.mutate(deleting.id)}>Delete</Button>
           </>}>
           <ErrorBanner error={deleteMut.error} className="mb-3" />
-          <p className="text-[14px] text-slate-600">Delete <strong className="text-slate-900">{deleting.name}</strong>? This can’t be undone.</p>
+          <p className="text-sm text-slate-600">Delete <strong className="text-slate-900">{deleting.name}</strong>? This can’t be undone.</p>
         </Modal>
       )}
 
@@ -253,7 +297,7 @@ function AssignShiftModal({ shift, branches, onClose }) {
 
   const { data: employees, isLoading } = useQuery({
     queryKey: ['employees', 'for-shift-assign', branchId],
-    queryFn: () => employeeApi.list({ branch_id: branchId || undefined, status: 'active', per_page: 200 }).then((r) => r.data?.data ?? []),
+    queryFn: () => employeeApi.list({ branch_id: branchId || undefined, status: 'active', per_page: 200, fields: 'lite' }).then((r) => r.data?.data ?? []),
     enabled: !!branchId,
   })
   const mutation = useMutation({
@@ -271,7 +315,7 @@ function AssignShiftModal({ shift, branches, onClose }) {
   if (mutation.isSuccess) {
     return (
       <Modal size="sm" title={`Assigned ${shift.name}`} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[14px] text-emerald-700">
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-700">
           <Check size={15} />{mutation.data?.data?.message ?? 'Shift assigned.'}
         </div>
       </Modal>
@@ -302,9 +346,9 @@ function AssignShiftModal({ shift, branches, onClose }) {
           <Input className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people" />
         </div>
         <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200">
-          {!branchId ? <p className="py-8 text-center text-[14px] text-slate-400">Pick a branch to list its people.</p>
+          {!branchId ? <p className="py-8 text-center text-sm text-slate-500">Pick a branch to list its people.</p>
             : isLoading ? <div className="flex justify-center py-8"><Spinner className="h-6 w-6" /></div>
-            : filtered.length === 0 ? <p className="py-8 text-center text-[14px] text-slate-400">No one found.</p>
+            : filtered.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">No one found.</p>
             : (
               <ul className="divide-y divide-slate-100">
                 <li>
@@ -317,8 +361,8 @@ function AssignShiftModal({ shift, branches, onClose }) {
                   <li key={emp.id}>
                     <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-slate-50">
                       <input type="checkbox" checked={selected.has(emp.id)} onChange={() => toggle(emp.id)} className="h-4 w-4 accent-blue-600" />
-                      <span className="text-[14px] font-medium text-slate-800">{emp.first_name} {emp.last_name}</span>
-                      <span className="text-xs text-slate-400">{emp.employee_code}</span>
+                      <span className="text-sm font-medium text-slate-800">{emp.first_name} {emp.last_name}</span>
+                      <span className="text-xs text-slate-500">{emp.employee_code}</span>
                     </label>
                   </li>
                 ))}

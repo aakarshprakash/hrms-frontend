@@ -4,7 +4,7 @@ import { Mail, Save, Send, CheckCircle2, Info } from 'lucide-react'
 import { notificationApi } from '@/lib/api/notifications'
 import { useAuthStore } from '@/store/authStore'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, CardHeader, Button, Field, Input, Select, Toggle, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, CardHeader, Button, Field, Input, Select, Toggle, ErrorBanner, QueryError } from '@/components/ui/kit'
 
 /**
  * The workspace's own outgoing mail server, so emails to employees (welcome
@@ -12,7 +12,8 @@ import { PageHeader, Card, CardHeader, Button, Field, Input, Select, Toggle, Err
  * platform's server sends them under the company's name.
  */
 export default function WorkspaceMailPage() {
-  const { data, isLoading } = useQuery({ queryKey: ['notification-settings'], queryFn: () => notificationApi.settings().then((r) => r.data) })
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({ queryKey: ['notification-settings'], queryFn: () => notificationApi.settings().then((r) => r.data) })
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load mail settings" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   return <MailForm key={JSON.stringify(data.data.smtp_credentials) + data.data.smtp_enabled} config={data} />

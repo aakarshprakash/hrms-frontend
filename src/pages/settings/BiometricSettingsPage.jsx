@@ -51,11 +51,18 @@ export default function BiometricSettingsPage() {
   const [syncFor, setSyncFor] = useState(null)
   const [mapFor, setMapFor] = useState(null) // { branch, tab }
 
-  const { data: branches = [], isLoading, error } = useQuery({
+  const { data: payload, isLoading, error } = useQuery({
     queryKey: ['biometric-branches'],
-    queryFn: () => biometricApi.listBranches().then((r) => r.data?.data ?? []),
+    // Staleness is judged at fetch time (refetched every minute), keeping render pure.
+    queryFn: () => biometricApi.listBranches().then((r) => {
+      const last = r.data?.meta?.scheduler_last_run_at
+      return { ...r.data, schedulerStale: !last || Date.now() - new Date(last).getTime() > 10 * 60_000 }
+    }),
     refetchInterval: 60_000,
   })
+  const branches = payload?.data ?? []
+  const lastRun = payload?.meta?.scheduler_last_run_at
+  const schedulerStale = payload?.schedulerStale
   const refresh = () => qc.invalidateQueries({ queryKey: ['biometric-branches'] })
   const live = branches.filter((b) => b.biometric_config?.enabled).length
   const issues = branches.reduce((n, b) => n + (b.biometric_config?.enabled ? Number(b.device_stats?.unmatched_codes ?? 0) : 0), 0)
@@ -64,10 +71,20 @@ export default function BiometricSettingsPage() {
     <div>
       <PageHeader icon={Fingerprint} title="Biometric devices"
         subtitle={branches.length
-          ? `${live} of ${branches.length} branch${branches.length === 1 ? '' : 'es'} pull punches from devices automatically every hour.${issues ? ` ${issues} device code${issues === 1 ? '' : 's'} need mapping.` : ''}`
+          ? `${live} of ${branches.length} branch${branches.length === 1 ? '' : 'es'} pull punches from devices automatically every 5 minutes.${issues ? ` ${issues} device code${issues === 1 ? '' : 's'} need mapping.` : ''}`
           : 'Pull punches from each branch’s attendance devices instead of manual entry.'} />
 
       <ErrorBanner error={error} message={error ? 'Couldn’t load branches: you may not have access to biometric settings.' : undefined} className="mb-4" />
+      {payload && live > 0 && schedulerStale && (
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-semibold">Automatic sync is not running</p>
+          <p className="mt-0.5">
+            {lastRun ? `The server scheduler last ran ${ago(lastRun)}.` : 'The server scheduler has never run.'}{' '}
+            Punches arrive only when someone presses Sync. Ask your server admin to add a cron job that runs
+            {' '}<code className="rounded bg-amber-100 px-1">php artisan schedule:run</code> every minute.
+          </p>
+        </div>
+      )}
       {isLoading ? <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div> : !error && (
         branches.length === 0 ? <Card><EmptyState icon={Fingerprint} title="No branches available" /></Card> : (
           <div className="space-y-4">
@@ -106,12 +123,12 @@ function BranchDevice({ branch, onConfigure, onSync, onMap }) {
     <Card padded={false}>
       <div className="flex flex-wrap items-center gap-3 px-5 py-4">
         <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset',
-          status === 'enabled' ? 'bg-emerald-50 text-emerald-600 ring-emerald-200' : 'bg-slate-50 text-slate-400 ring-slate-200')}>
+          status === 'enabled' ? 'bg-emerald-50 text-emerald-600 ring-emerald-200' : 'bg-slate-50 text-slate-500 ring-slate-200')}>
           <Fingerprint size={18} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[15px] font-semibold text-slate-900">{branch.name}</p>
+            <p className="text-sm font-semibold text-slate-900">{branch.name}</p>
             <StatusPill tone={STATUS[status].tone} label={STATUS[status].label} />
           </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
@@ -130,7 +147,7 @@ function BranchDevice({ branch, onConfigure, onSync, onMap }) {
       <div className="grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 lg:grid-cols-4">
         <button onClick={() => onMap('staff')} className="bg-white px-5 py-3 text-left transition-colors hover:bg-slate-50">
           <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Users size={12} /> Staff with a device code</p>
-          <p className="mt-0.5 text-lg font-semibold tabular-nums text-slate-900">{s.mapped ?? 0}<span className="text-sm font-normal text-slate-400"> / {s.employees ?? 0}</span></p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums text-slate-900">{s.mapped ?? 0}<span className="text-sm font-normal text-slate-500"> / {s.employees ?? 0}</span></p>
           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
             <div className={cn('h-full rounded-full', coverage === 100 ? 'bg-emerald-500' : coverage >= 80 ? 'bg-blue-500' : 'bg-amber-500')} style={{ width: `${coverage}%` }} />
           </div>
@@ -138,33 +155,33 @@ function BranchDevice({ branch, onConfigure, onSync, onMap }) {
         <button onClick={() => onMap('unknown')} className="bg-white px-5 py-3 text-left transition-colors hover:bg-slate-50">
           <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><HelpCircle size={12} /> Unknown device codes</p>
           <p className={cn('mt-0.5 text-lg font-semibold tabular-nums', s.unmatched_codes ? 'text-amber-600' : 'text-slate-900')}>{s.unmatched_codes ?? 0}</p>
-          <p className="text-[11px] text-slate-400">{s.unmatched_codes ? 'Punches waiting for an employee' : 'Every punch is matched'}</p>
+          <p className="text-2xs text-slate-500">{s.unmatched_codes ? 'Punches waiting for an employee' : 'Every punch is matched'}</p>
         </button>
         <div className="bg-white px-5 py-3">
           <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Activity size={12} /> Last punch received</p>
           <p className={cn('mt-0.5 text-lg font-semibold', silent ? 'text-rose-600' : 'text-slate-900')}>{s.last_punch_at ? ago(s.last_punch_at) : '—'}</p>
-          <p className="text-[11px] text-slate-400">{s.last_punch_at ? when(s.last_punch_at) : 'No device punches yet'}</p>
+          <p className="text-2xs text-slate-500">{s.last_punch_at ? when(s.last_punch_at) : 'No device punches yet'}</p>
         </div>
         <div className="bg-white px-5 py-3">
           <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Fingerprint size={12} /> Punches today</p>
           <p className="mt-0.5 text-lg font-semibold tabular-nums text-slate-900">{s.punches_today ?? 0}</p>
-          <p className="text-[11px] text-slate-400">From the device, in the branch’s timezone</p>
+          <p className="text-2xs text-slate-500">From the device, in the branch’s timezone</p>
         </div>
       </div>
 
       {(cfg?.last_sync_status === 'failed' || silent || (status === 'enabled' && unmapped > 0)) && (
         <div className="space-y-2 border-t border-slate-100 px-5 py-3">
           {cfg?.last_sync_status === 'failed' && (
-            <p className="flex items-start gap-2 text-[13px] text-rose-700"><AlertCircle size={14} className="mt-0.5 shrink-0" />Last sync failed: {cfg.last_sync_message}</p>
+            <p className="flex items-start gap-2 text-xs text-rose-700"><AlertCircle size={14} className="mt-0.5 shrink-0" />Last sync failed: {cfg.last_sync_message}</p>
           )}
           {silent && cfg?.last_sync_status !== 'failed' && (
-            <p className="flex items-start gap-2 text-[13px] text-rose-700">
+            <p className="flex items-start gap-2 text-xs text-rose-700">
               <Wifi size={14} className="mt-0.5 shrink-0" />
               {s.last_punch_at ? `No punch has arrived for ${ago(s.last_punch_at).replace(' ago', '')}.` : 'No punch has arrived from this device yet.'} Check the device is powered and online, or test the connection.
             </p>
           )}
           {status === 'enabled' && unmapped > 0 && (
-            <p className="flex items-start gap-2 text-[13px] text-amber-800">
+            <p className="flex items-start gap-2 text-xs text-amber-800">
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
               <span>{unmapped} active employee{unmapped === 1 ? ' has' : 's have'} no device code, so their punches can’t be matched. <button className="font-semibold underline" onClick={() => onMap('staff')}>Map codes</button></span>
             </p>
@@ -177,7 +194,7 @@ function BranchDevice({ branch, onConfigure, onSync, onMap }) {
 
 function HowItWorks() {
   return (
-    <div className="grid gap-3 rounded-xl border border-dashed border-slate-300 px-5 py-4 text-[13px] text-slate-500 sm:grid-cols-3">
+    <div className="grid gap-3 rounded-xl border border-dashed border-slate-300 px-5 py-4 text-xs text-slate-500 sm:grid-cols-3">
       <p><b className="text-slate-700">1. Connect.</b> Enter the URL, institution code and token from the device vendor, then test the connection.</p>
       <p><b className="text-slate-700">2. Map codes.</b> Give each employee the ID they use on the device. Unknown codes from past punches can be mapped later; their punches are linked then.</p>
       <p><b className="text-slate-700">3. Automatic.</b> Punches are pulled every hour (today and yesterday). Use Sync now to backfill up to {MAX_SYNC_DAYS} days at a time.</p>
@@ -226,14 +243,14 @@ function ConfigModal({ branch, onClose, onSaved }) {
 
         <div className="rounded-lg border border-slate-200 p-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] text-slate-600">Check these settings reach the provider before saving. Nothing is imported.</p>
+            <p className="text-xs text-slate-600">Check these settings reach the provider before saving. Nothing is imported.</p>
             <Button type="button" size="sm" variant="secondary" icon={PlugZap} loading={test.isPending} disabled={!canTest} onClick={() => test.mutate()}>Test connection</Button>
           </div>
           {test.isSuccess && (
-            <p className="mt-2 flex items-start gap-2 text-[13px] text-emerald-700"><CheckCircle2 size={14} className="mt-0.5 shrink-0" />{test.data?.data?.message}</p>
+            <p className="mt-2 flex items-start gap-2 text-xs text-emerald-700"><CheckCircle2 size={14} className="mt-0.5 shrink-0" />{test.data?.data?.message}</p>
           )}
           {test.isError && (
-            <p className="mt-2 flex items-start gap-2 text-[13px] text-rose-700"><AlertCircle size={14} className="mt-0.5 shrink-0" />{apiError(test.error, 'Could not reach the provider.')}</p>
+            <p className="mt-2 flex items-start gap-2 text-xs text-rose-700"><AlertCircle size={14} className="mt-0.5 shrink-0" />{apiError(test.error, 'Could not reach the provider.')}</p>
           )}
         </div>
 
@@ -279,7 +296,7 @@ function SyncModal({ branch, onClose, onMap }) {
         <div className="flex flex-wrap gap-1.5">
           {presets.map(([label, from, to]) => (
             <button key={label} type="button" onClick={() => { setDateFrom(from); setDateTo(to); sync.reset() }}
-              className={cn('rounded-md px-2.5 py-1 text-[13px] font-medium ring-1 ring-inset transition-colors',
+              className={cn('rounded-md px-2.5 py-1 text-xs font-medium ring-1 ring-inset transition-colors',
                 dateFrom === from && dateTo === to ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'text-slate-600 ring-slate-200 hover:bg-slate-50')}>{label}</button>
           ))}
         </div>
@@ -287,21 +304,21 @@ function SyncModal({ branch, onClose, onMap }) {
           <Field label="From"><Input type="date" max={today} value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); sync.reset() }} /></Field>
           <Field label="To"><Input type="date" max={today} value={dateTo} onChange={(e) => { setDateTo(e.target.value); sync.reset() }} /></Field>
         </div>
-        {rangeError ? <p className="text-[13px] text-rose-600">{rangeError}</p> : (
-          <p className="text-[13px] text-slate-500">{span + 1} day{span === 0 ? '' : 's'}. Re-syncing a day is safe: punches already imported are skipped.</p>
+        {rangeError ? <p className="text-xs text-rose-600">{rangeError}</p> : (
+          <p className="text-xs text-slate-500">{span + 1} day{span === 0 ? '' : 's'}. Re-syncing a day is safe: punches already imported are skipped.</p>
         )}
 
         <ErrorBanner error={sync.error} />
         {log && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-            <p className="mb-2 flex items-center gap-2 text-[14px] font-semibold text-emerald-700"><CheckCircle2 size={15} /> Sync complete</p>
+            <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-emerald-700"><CheckCircle2 size={15} /> Sync complete</p>
             <div className="grid grid-cols-3 gap-2 text-center">
               <Metric value={log.total_fetched} label="Punches fetched" />
               <Metric value={log.matched_count} label="Employee-days processed" tone="text-emerald-600" />
               <Metric value={log.unmatched_count} label="Unknown codes" tone={log.unmatched_count ? 'text-amber-600' : undefined} />
             </div>
             {log.unmatched_count > 0 && (
-              <p className="mt-3 text-[13px] text-amber-800">
+              <p className="mt-3 text-xs text-amber-800">
                 Punches from {log.unmatched_count} code{log.unmatched_count === 1 ? '' : 's'} are kept until you say whose they are. <button className="font-semibold underline" onClick={onMap}>Map them now</button>
               </p>
             )}
@@ -309,13 +326,13 @@ function SyncModal({ branch, onClose, onMap }) {
         )}
 
         <div>
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><History size={13} /> Recent syncs</p>
-          {logs.length === 0 ? <p className="py-3 text-center text-[13px] text-slate-400">No sync history yet.</p> : (
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500"><History size={13} /> Recent syncs</p>
+          {logs.length === 0 ? <p className="py-3 text-center text-xs text-slate-500">No sync history yet.</p> : (
             <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
               {logs.slice(0, 8).map((l) => (
-                <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[13px]">
+                <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="text-slate-700">{l.date_from === l.date_to ? l.date_from : `${l.date_from} → ${l.date_to}`}</span>
-                  <span className="text-slate-400">{l.triggered_by?.name ?? 'Auto'} · {ago(l.created_at)}</span>
+                  <span className="text-slate-500">{l.triggered_by?.name ?? 'Auto'} · {ago(l.created_at)}</span>
                   <span className="text-slate-500">{l.total_fetched ?? 0} punches · {l.unmatched_count} unknown</span>
                   <StatusPill status={l.status === 'success' ? 'success' : 'failed'} label={l.status} dot={false} />
                 </div>
@@ -332,7 +349,7 @@ function Metric({ value, label, tone }) {
   return (
     <div className="rounded-lg bg-white px-2 py-2">
       <p className={cn('text-lg font-bold tabular-nums text-slate-800', tone)}>{value ?? 0}</p>
-      <p className="text-[11px] text-slate-500">{label}</p>
+      <p className="text-2xs text-slate-500">{label}</p>
     </div>
   )
 }
@@ -382,16 +399,16 @@ function UnknownCodes({ branch, codes, loading }) {
   }
   return (
     <div className="space-y-2">
-      <p className="text-[13px] text-slate-500">These IDs punched on the device but nobody has them. Pick whose each one is: their punches are linked and those days processed.</p>
+      <p className="text-xs text-slate-500">These IDs punched on the device but nobody has them. Pick whose each one is: their punches are linked and those days processed.</p>
       <ErrorBanner error={map.error} />
       {codes.map((c) => (
         <div key={c.device_emp_code} className="flex flex-col gap-2 rounded-lg border border-slate-200 px-3 py-2.5 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[13px] font-semibold text-slate-700">{c.device_emp_code}</span>
+            <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-semibold text-slate-700">{c.device_emp_code}</span>
             <span className="text-xs text-slate-500">{c.punches} punch{c.punches === 1 ? '' : 'es'} · {c.first_seen?.slice(0, 10)}{c.last_seen && c.last_seen.slice(0, 10) !== c.first_seen?.slice(0, 10) ? ` → ${c.last_seen.slice(0, 10)}` : ''}</span>
           </div>
           {done[c.device_emp_code] ? (
-            <span className="flex items-center gap-1 text-[13px] font-medium text-emerald-700"><CheckCircle2 size={13} />{done[c.device_emp_code]}</span>
+            <span className="flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={13} />{done[c.device_emp_code]}</span>
           ) : (
             <div className="sm:w-64">
               <EmployeePicker value={null} placeholder="Whose code is this?" params={{ branch_id: branch.id, status: 'active', biometric: 'unmapped' }}
@@ -472,8 +489,8 @@ function StaffCodes({ branch }) {
               <div key={emp.id} className="px-3 py-2">
                 <form className="flex items-center gap-2.5" onSubmit={(e) => { e.preventDefault(); if (dirty) save.mutate({ emp, code: val.trim() }) }}>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px] font-medium text-slate-800">{name(emp)}</p>
-                    <p className="text-xs text-slate-400">{emp.employee_code}{emp.department?.name ? ` · ${emp.department.name}` : ''}</p>
+                    <p className="truncate text-sm font-medium text-slate-800">{name(emp)}</p>
+                    <p className="text-xs text-slate-500">{emp.employee_code}{emp.department?.name ? ` · ${emp.department.name}` : ''}</p>
                   </div>
                   <Input className="w-28 font-mono" placeholder="Device ID" value={val} maxLength={50}
                     onChange={(e) => setDrafts((d) => ({ ...d, [emp.id]: e.target.value }))} />

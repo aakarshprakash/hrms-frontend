@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Shield, Pencil, Trash2, KeyRound, Users } from 'lucide-react'
+import { Plus, Search, Shield, ShieldOff, Pencil, Trash2, KeyRound, LogOut, Users } from 'lucide-react'
 import { userApi } from '@/lib/api/users'
 import { branchApi } from '@/lib/api/departments'
 import { employeeApi } from '@/lib/api/employees'
@@ -13,6 +13,7 @@ import {
   StatusPill, EmptyState, ErrorBanner, Pagination, Table, Avatar,
 } from '@/components/ui/kit'
 import { cn } from '@/lib/utils'
+import { dateTimeLabel } from '@/lib/format'
 
 const ROLE_TONES = {
   tenant_admin: 'bg-purple-50 text-purple-700 ring-purple-600/20',
@@ -31,7 +32,7 @@ const SCOPE_LABELS = {
 
 function RoleBadge({ name, label }) {
   return (
-    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold ring-1 ring-inset',
+    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset',
       ROLE_TONES[name] ?? 'bg-indigo-50 text-indigo-700 ring-indigo-600/20')}>
       <Shield size={10} /> {label}
     </span>
@@ -46,7 +47,7 @@ const TYPE_TABS = [
 
 function formatDate(value) {
   if (!value) return 'Never'
-  return new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return dateTimeLabel(value)
 }
 
 export default function UsersPage() {
@@ -61,6 +62,7 @@ export default function UsersPage() {
   const [modal, setModal] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [resetFor, setResetFor] = useState(null)
+  const [securityAction, setSecurityAction] = useState(null) // { kind: 'two_factor' | 'sessions', user }
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['users', page, search, filterType, filterRole, filterBranch, filterStatus],
@@ -87,6 +89,10 @@ export default function UsersPage() {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['users'] })
   const deleteMutation = useMutation({ mutationFn: (id) => userApi.remove(id), onSuccess: () => { invalidate(); setConfirmDelete(null) } })
+  const securityMutation = useMutation({
+    mutationFn: ({ kind, user }) => (kind === 'two_factor' ? userApi.resetTwoFactor(user.id) : userApi.revokeSessions(user.id)),
+    onSuccess: () => { invalidate(); setSecurityAction(null) },
+  })
   const statusMutation = useMutation({ mutationFn: ({ id, is_active }) => userApi.update(id, { is_active }), onSuccess: invalidate })
 
   const users = data?.data ?? []
@@ -99,7 +105,7 @@ export default function UsersPage() {
           <Avatar name={u.name} size="sm" />
           <div className="min-w-0">
             <p className="font-medium text-slate-900 truncate">{u.name}</p>
-            <p className="text-xs text-slate-400 truncate">{u.email}</p>
+            <p className="text-xs text-slate-500 truncate">{u.email}</p>
           </div>
         </div>
       ),
@@ -107,7 +113,7 @@ export default function UsersPage() {
     {
       key: 'roles', label: 'Role', render: (u) => (
         <div className="flex flex-wrap gap-1">
-          {(u.roles ?? []).length === 0 && <span className="text-xs text-slate-400">No role</span>}
+          {(u.roles ?? []).length === 0 && <span className="text-xs text-slate-500">No role</span>}
           {(u.roles ?? []).map((r, i) => <RoleBadge key={r} name={r} label={u.role_labels?.[i] ?? r} />)}
         </div>
       ),
@@ -116,7 +122,7 @@ export default function UsersPage() {
       key: 'access', label: 'Access', render: (u) => (
         <div className="text-xs">
           <p className="text-slate-700">{SCOPE_LABELS[u.data_scope] ?? '—'}</p>
-          <p className="text-slate-400">
+          <p className="text-slate-500">
             {u.data_scope === 'company'
               ? 'All branches'
               : [u.branch?.name, ...(u.extra_branches ?? []).map((b) => b.name)].filter(Boolean).join(', ') || 'All branches'}
@@ -141,6 +147,8 @@ export default function UsersPage() {
         <div className="flex justify-end gap-0.5">
           <IconButton icon={Pencil} label="Edit" tone="primary" onClick={() => setModal({ mode: 'edit', user: u })} />
           {u.id !== me?.id && <IconButton icon={KeyRound} label="Reset password" tone="primary" onClick={() => setResetFor(u)} />}
+          {u.id !== me?.id && u.two_factor_enabled && <IconButton icon={ShieldOff} label="Reset two-factor" tone="primary" onClick={() => setSecurityAction({ kind: 'two_factor', user: u })} />}
+          {u.id !== me?.id && <IconButton icon={LogOut} label="Sign out all devices" tone="primary" onClick={() => setSecurityAction({ kind: 'sessions', user: u })} />}
           {u.id !== me?.id && <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setConfirmDelete(u)} />}
         </div>
       ),
@@ -203,6 +211,18 @@ export default function UsersPage() {
         <ResetPasswordModal target={{ kind: 'user', id: resetFor.id, name: resetFor.name, email: resetFor.email, hasLogin: true }} onClose={() => setResetFor(null)} />
       )}
 
+      {securityAction && (
+        <ConfirmDialog danger
+          title={securityAction.kind === 'two_factor' ? `Reset two-factor for ${securityAction.user.name}?` : `Sign ${securityAction.user.name} out of all devices?`}
+          message={securityAction.kind === 'two_factor'
+            ? 'Their authenticator app and recovery codes stop working, and they are signed out everywhere. If their role requires two-factor, they must set it up again at their next sign-in. Use this when they lost their phone.'
+            : 'Every session they have (web and mobile) ends now. They can sign in again with their password.'}
+          confirmLabel={securityAction.kind === 'two_factor' ? 'Reset two-factor' : 'Sign out everywhere'}
+          isPending={securityMutation.isPending} error={securityMutation.error}
+          onConfirm={() => securityMutation.mutate(securityAction)}
+          onCancel={() => { setSecurityAction(null); securityMutation.reset() }} />
+      )}
+
       {confirmDelete && (
         <ConfirmDialog danger title={`Delete ${confirmDelete.name}?`}
           message="They will be signed out everywhere and can no longer sign in. Their employee record (if any) is kept."
@@ -233,7 +253,7 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees', 'for-user-link', form.branch_id],
-    queryFn: () => employeeApi.list({ branch_id: form.branch_id || undefined, status: 'active', per_page: 200 }).then((r) => r.data?.data ?? []),
+    queryFn: () => employeeApi.list({ branch_id: form.branch_id || undefined, status: 'active', per_page: 200, fields: 'lite' }).then((r) => r.data?.data ?? []),
     enabled: !isSystem,
   })
 
@@ -243,6 +263,7 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
   )
   const selectedRole = roleOptions.find((r) => r.name === form.role)
   const needsBranch = selectedRole && selectedRole.data_scope !== 'company'
+  const branchRequired = selectedRole?.data_scope === 'branch'   // the API refuses branch-scoped roles without one
 
   const mutation = useMutation({
     mutationFn: (payload) => (isEdit ? userApi.update(user.id, payload) : userApi.create(payload)),
@@ -255,6 +276,8 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
     if (!payload.password) delete payload.password
     payload.branch_id = payload.branch_id || null
     payload.employee_id = isSystem ? null : (payload.employee_id || null)
+    if (isEdit) delete payload.employee_id   // the API refuses to re-link a login (422)
+    if (isEdit && payload.role === (user?.roles?.[0] ?? '')) delete payload.role   // role changes need step-up; skip it when unchanged
     payload.phone = payload.phone || null
     if (isEdit) delete payload.user_type
     if (!isEdit) delete payload.is_active
@@ -286,8 +309,8 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
                 onClick={() => set({ user_type: key, role: '', employee_id: '' })}
                 className={cn('rounded-xl border-2 p-3 text-left transition-all',
                   form.user_type === key ? activeClass : 'border-slate-200 hover:border-slate-300')}>
-                <p className="text-[14px] font-bold text-slate-800">{label}</p>
-                <p className="mt-0.5 text-[12px] leading-snug text-slate-500">{desc}</p>
+                <p className="text-sm font-bold text-slate-800">{label}</p>
+                <p className="mt-0.5 text-xs leading-snug text-slate-500">{desc}</p>
               </button>
             ))}
           </div>
@@ -297,11 +320,11 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
           <Field label="Full name" required><Input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
           <Field label="Email" required><Input required type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
           <Field label="Mobile" hint="Used for SMS / WhatsApp alerts"><Input value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
-          <Field label={isEdit ? 'Set a new password' : 'Temporary password'} required={!isEdit}
+          <Field label={isEdit ? 'Set a new password' : 'Temporary password'} htmlFor="user-password" required={!isEdit}
             hint={isEdit ? 'Leave blank to keep. For a quick reset use the key button on the list.' : 'They will be asked to change it at first sign-in.'}>
             <div className="relative">
               <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <Input required={!isEdit} type="password" minLength={8} className="pl-9" value={form.password}
+              <Input id="user-password" required={!isEdit} type="password" minLength={8} className="pl-9" value={form.password}
                 placeholder="Min 8 characters, letters & numbers" onChange={(e) => set({ password: e.target.value })} />
             </div>
           </Field>
@@ -311,17 +334,21 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
               {assignable.map((r) => <option key={r.name} value={r.name}>{r.label}</option>)}
             </Select>
           </Field>
-          <Field label="Home branch" hint={needsBranch ? 'Scoped roles only see their branches.' : 'Organisation-wide role.'}>
-            <Select value={form.branch_id ?? ''} disabled={!canPickAnyBranch && branches.length <= 1}
-              onChange={(e) => set({ branch_id: e.target.value, employee_id: '' })}>
-              {canPickAnyBranch && <option value="">All branches (head office)</option>}
+          <Field label="Home branch" required={branchRequired} hint={needsBranch ? 'Scoped roles only see their branches.' : 'Organisation-wide role.'}>
+            <Select required={branchRequired} value={form.branch_id ?? ''} disabled={!canPickAnyBranch && branches.length <= 1}
+              onChange={(e) => set({ branch_id: e.target.value, ...(isEdit ? {} : { employee_id: '' }) })}>
+              {canPickAnyBranch && <option value="">{branchRequired ? 'Select a branch…' : 'All branches (head office)'}</option>}
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           </Field>
           {!isSystem && (
-            <Field label="Linked employee" required className="sm:col-span-2">
-              <Select required value={form.employee_id ?? ''} onChange={(e) => set({ employee_id: e.target.value })}>
-                <option value="">Select employee…</option>
+            <Field label="Linked employee" required={!isEdit} className="sm:col-span-2"
+              hint={isEdit ? 'Can’t be changed. To link a different employee, create a new login.' : undefined}>
+              <Select required={!isEdit} disabled={isEdit} value={form.employee_id ?? ''} onChange={(e) => set({ employee_id: e.target.value })}>
+                <option value="">{isEdit ? 'Not linked' : 'Select employee…'}</option>
+                {isEdit && form.employee_id && !employees.some((emp) => String(emp.id) === String(form.employee_id)) && (
+                  <option value={form.employee_id}>Employee #{form.employee_id}</option>
+                )}
                 {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.first_name} {emp.last_name} ({emp.employee_code})</option>)}
               </Select>
             </Field>

@@ -7,7 +7,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { dateLabel } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, Modal, Tabs, Table, StatusPill, EmptyState, Avatar } from '@/components/ui/kit'
+import { PageHeader, Card, Button, Modal, Tabs, Table, StatusPill, EmptyState, Avatar, ErrorBanner } from '@/components/ui/kit'
 
 const TYPE_LABELS = { experience: 'Experience', joining: 'Joining', salary_hike: 'Salary hike', relieving: 'Relieving', noc: 'NOC', custom: 'Custom' }
 const typeLabel = (t) => TYPE_LABELS[t] ?? t
@@ -18,19 +18,20 @@ function useFlash() {
   const show = (msg, type = 'success') => { setFlash({ msg, type }); setTimeout(() => setFlash(null), 4000) }
   const node = flash && (
     <div className={flash.type === 'success'
-      ? 'mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[14px] font-medium text-emerald-700'
-      : 'mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-[14px] font-medium text-rose-700'}>{flash.msg}</div>
+      ? 'mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700'
+      : 'mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700'}>{flash.msg}</div>
   )
   return [node, show]
 }
 
-function TemplatesTab({ templates, isLoading, notify, onRequest }) {
+function TemplatesTab({ templates, isLoading, error, notify, onRequest }) {
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: ['certificate-templates'] })
   const publish = useMutation({ mutationFn: (id) => certificateApi.publishTemplate(id), onSuccess: () => { refresh(); notify('Template published — employees can now request it.') } })
   const clone = useMutation({ mutationFn: (id) => certificateApi.cloneTemplate(id), onSuccess: () => { refresh(); notify('Template copied as a draft.') } })
 
   if (isLoading) return loading
+  if (error) return <ErrorBanner error={error} />
   if (!templates.length) {
     return <Card><EmptyState icon={FileText} title="No templates yet" description="Design a letter once — joining, experience, relieving — and issue it to anyone in a click."
       action={<Link to="/certificates/templates/new"><Button icon={Plus}>New template</Button></Link>} /></Card>
@@ -45,7 +46,7 @@ function TemplatesTab({ templates, isLoading, notify, onRequest }) {
             <div className="flex items-start gap-3 p-5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-100"><FileText size={18} /></div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold text-slate-900">{t.name}</p>
+                <p className="truncate text-sm font-semibold text-slate-900">{t.name}</p>
                 <p className="text-xs text-slate-500">{typeLabel(t.type)} letter</p>
               </div>
               <StatusPill status={published ? 'published' : 'draft'} />
@@ -66,15 +67,16 @@ function TemplatesTab({ templates, isLoading, notify, onRequest }) {
 
 function PendingTab({ notify }) {
   const qc = useQueryClient()
-  const { data: requests = [], isLoading } = useQuery({
+  const { data: requests = [], isLoading, error } = useQuery({
     queryKey: ['cert-requests', 'pending'],
-    queryFn: () => certificateApi.listRequests({ status: 'pending' }).then((r) => r.data?.data ?? []),
+    queryFn: () => certificateApi.listRequests({ all: 1, status: 'pending' }).then((r) => r.data?.data ?? []),
   })
   const done = (msg) => () => { qc.invalidateQueries({ queryKey: ['cert-requests'] }); notify(msg) }
   const approve = useMutation({ mutationFn: (id) => certificateApi.approveRequest(id), onSuccess: done('Certificate issued.'), onError: () => notify('Couldn’t issue the certificate.', 'error') })
   const reject = useMutation({ mutationFn: (id) => certificateApi.rejectRequest(id), onSuccess: done('Request declined.') })
 
   if (isLoading) return loading
+  if (error) return <ErrorBanner error={error} />
   return (
     <Card padded={false}>
       <Table rows={requests} empty={<EmptyState icon={Award} title="No pending requests" description="Requests from employees show up here for you to issue." />}
@@ -98,7 +100,7 @@ function PendingTab({ notify }) {
 
 function MyRequestsTab({ templates, onRequest }) {
   const user = useAuthStore((s) => s.user)
-  const { data: requests = [], isLoading } = useQuery({
+  const { data: requests = [], isLoading, error } = useQuery({
     queryKey: ['cert-requests', 'my', user?.employee_id],
     queryFn: () => certificateApi.listRequests({ employee_id: user?.employee_id }).then((r) => r.data?.data ?? []),
     enabled: !!user?.employee_id,
@@ -106,20 +108,21 @@ function MyRequestsTab({ templates, onRequest }) {
   const available = templates.filter((t) => t.status === 'published')
 
   if (isLoading) return loading
+  if (error) return <ErrorBanner error={error} />
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="mb-3 text-[14px] font-semibold text-slate-700">Request a document</h2>
+        <h2 className="mb-3 text-sm font-semibold text-slate-700">Request a document</h2>
         {available.length === 0 ? (
-          <Card><p className="text-center text-[14px] text-slate-500">HR hasn’t published any letters for request yet.</p></Card>
+          <Card><p className="text-center text-sm text-slate-500">HR hasn’t published any letters for request yet.</p></Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {available.map((t) => (
               <button key={t.id} onClick={() => onRequest(t)}
-                className="group flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition-all hover:border-blue-300 hover:shadow-md">
+                className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-all hover:border-blue-300 hover:shadow-md">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><FileText size={17} /></div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-semibold text-slate-900 group-hover:text-blue-700">{t.name}</p>
+                  <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-blue-700">{t.name}</p>
                   <p className="text-xs text-slate-500">{typeLabel(t.type)}</p>
                 </div>
                 <Send size={15} className="text-slate-300 group-hover:text-blue-500" />
@@ -129,7 +132,7 @@ function MyRequestsTab({ templates, onRequest }) {
         )}
       </div>
       <Card padded={false}>
-        <div className="border-b border-slate-100 px-5 py-3.5"><h3 className="text-[16px] font-semibold text-slate-900">My requests</h3></div>
+        <div className="border-b border-slate-100 px-5 py-3.5"><h3 className="text-base font-semibold text-slate-900">My requests</h3></div>
         <Table rows={requests} empty={<EmptyState icon={Send} title="No requests yet" />}
           columns={[
             { key: 'template', label: 'Document', render: (r) => <span className="font-medium text-slate-900">{r.template?.name}</span> },
@@ -142,12 +145,13 @@ function MyRequestsTab({ templates, onRequest }) {
 }
 
 function IssuedTab({ employeeId }) {
-  const { data: certs = [], isLoading } = useQuery({
+  const { data: certs = [], isLoading, error } = useQuery({
     queryKey: ['issued-certificates', employeeId],
     queryFn: () => certificateApi.listIssued({ employee_id: employeeId }).then((r) => r.data?.data ?? []),
     enabled: !!employeeId,
   })
   if (isLoading) return loading
+  if (error) return <ErrorBanner error={error} />
   return (
     <Card padded={false}>
       <Table rows={certs} empty={<EmptyState icon={Award} title="No documents issued to you yet" />}
@@ -176,7 +180,7 @@ export default function CertificatesPage() {
   const [requestTarget, setRequestTarget] = useState(null)
   const [flash, notify] = useFlash()
 
-  const { data: templates = [], isLoading } = useQuery({
+  const { data: templates = [], isLoading, error } = useQuery({
     queryKey: ['certificate-templates'],
     queryFn: () => certificateApi.listTemplates().then((r) => r.data?.data ?? []),
   })
@@ -198,7 +202,7 @@ export default function CertificatesPage() {
       {flash}
       <Tabs className="mb-5" value={tab} onChange={setTab} tabs={tabs} />
 
-      {tab === 'templates' && isHR && <TemplatesTab templates={templates} isLoading={isLoading} notify={notify} onRequest={setRequestTarget} />}
+      {tab === 'templates' && isHR && <TemplatesTab templates={templates} isLoading={isLoading} error={error} notify={notify} onRequest={setRequestTarget} />}
       {tab === 'pending' && isHR && <PendingTab notify={notify} />}
       {tab === 'requests' && <MyRequestsTab templates={templates} onRequest={setRequestTarget} />}
       {tab === 'issued' && <IssuedTab employeeId={user?.employee_id} />}
@@ -206,7 +210,7 @@ export default function CertificatesPage() {
       {requestTarget && (
         <Modal size="sm" title={`Request ${requestTarget.name}`} onClose={() => setRequestTarget(null)}
           footer={<><Button variant="secondary" onClick={() => setRequestTarget(null)}>Cancel</Button><Button icon={Send} loading={request.isPending} onClick={() => request.mutate(requestTarget.id)}>Send request</Button></>}>
-          <p className="text-[14px] text-slate-600">HR reviews the request and issues the {typeLabel(requestTarget.type).toLowerCase()} letter. You’ll find it under <strong>My documents</strong> once issued.</p>
+          <p className="text-sm text-slate-600">HR reviews the request and issues the {typeLabel(requestTarget.type).toLowerCase()} letter. You’ll find it under <strong>My documents</strong> once issued.</p>
         </Modal>
       )}
     </div>

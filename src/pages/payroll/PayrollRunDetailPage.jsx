@@ -3,19 +3,20 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Play, RefreshCw, CheckCircle2, Lock, Unlock, Banknote, Download, Trash2, AlertTriangle, FileText, Users, Send,
-  IndianRupee, Wallet, Building2, Search, FileSpreadsheet, Loader2, ArrowRight, PartyPopper, Info,
+  IndianRupee, Wallet, Building2, Search, FileSpreadsheet, Loader2, ArrowRight, Info, Check,
 } from 'lucide-react'
 import { payrollApi, openPayslipPdf, saveBlob } from '@/lib/api/payroll'
 import { apiError } from '@/lib/api/axios'
 import { useRole } from '@/hooks/useRole'
-import { money, days, monthLabel, dateLabel, MONTHS } from '@/lib/format'
+import { money, days, monthLabel, dateLabel, MONTHS, todayISO } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import PayslipBreakdown from '@/components/payroll/PayslipBreakdown'
 import ScopeChip from '@/components/payroll/ScopeChip'
 import { lopAmount } from '@/lib/payslip'
 import AdjustmentsPanel from '@/components/payroll/AdjustmentsPanel'
-import { Card, Button, Modal, Field, Input, StatusPill, StatCard, Table, Tabs, EmptyState, ErrorBanner } from '@/components/ui/kit'
+import PayrollBlockers from '@/components/payroll/PayrollBlockers'
+import { Card, Button, Modal, Field, Input, Textarea, StatusPill, StatCard, Table, Tabs, EmptyState, ErrorBanner, QueryError } from '@/components/ui/kit'
 import { cn } from '@/lib/utils'
 
 const STEPS = [
@@ -38,13 +39,13 @@ function Stepper({ status }) {
         return (
           <li key={s.key} className={cn('rounded-xl border px-3 py-2.5', complete ? 'border-emerald-200 bg-emerald-50/60' : i === current ? 'border-blue-300 bg-blue-50' : 'border-slate-200 bg-white')}>
             <div className="flex items-center gap-2">
-              <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold',
+              <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-2xs font-bold',
                 complete ? 'bg-emerald-500 text-white' : i === current ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500')}>
-                {complete ? '✓' : i + 1}
+                {complete ? <Check size={12} aria-label="Done" /> : i + 1}
               </span>
-              <span className={cn('text-sm font-semibold', i <= current ? 'text-slate-900' : 'text-slate-400')}>{s.label}</span>
+              <span className={cn('text-sm font-semibold', i <= current ? 'text-slate-900' : 'text-slate-500')}>{s.label}</span>
             </div>
-            <p className="mt-0.5 hidden text-[12px] text-slate-500 sm:block">{s.hint}</p>
+            <p className="mt-0.5 hidden text-xs text-slate-500 sm:block">{s.hint}</p>
           </li>
         )
       })}
@@ -66,7 +67,7 @@ function NextStep({ tone = 'blue', icon: Icon = Info, title, children, actions }
       <Icon size={20} className={cn('shrink-0', iconTones[tone], Icon === Loader2 && 'animate-spin')} />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">{title}</p>
-        {children && <p className="mt-0.5 text-[13px] opacity-90">{children}</p>}
+        {children && <p className="mt-0.5 text-xs opacity-90">{children}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -83,14 +84,17 @@ export default function PayrollRunDetailPage() {
   const [selected, setSelected] = useState(null)
   const [confirm, setConfirm] = useState(null)
   const [paidOpen, setPaidOpen] = useState(false)
+  const [bankOpen, setBankOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState(null)
   const [downloadError, setDownloadError] = useState(null)
+  const [reopenReason, setReopenReason] = useState('')
+  const [reasonMissing, setReasonMissing] = useState(false)
 
   const canManage = can('payroll.manage')
   const canFinalize = can('payroll.finalize')
 
-  const { data: run, isLoading, error: loadError } = useQuery({
+  const { data: run, isLoading, error: loadError, refetch: refetchRun, isFetching: fetchingRun } = useQuery({
     queryKey: ['payroll-run', id],
     queryFn: () => payrollApi.getRun(id).then((r) => r.data?.data),
     // While another request is processing it, check back until it lands (or is stuck).
@@ -213,26 +217,21 @@ export default function PayrollRunDetailPage() {
     return (
       <div className="space-y-4">
         <Link to="/payroll/runs" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800"><ArrowLeft size={15} /> Payroll runs</Link>
-        <ErrorBanner error={loadError} />
+        <Card><QueryError title="Couldn’t load this payroll run" onRetry={refetchRun} retrying={fetchingRun} error={loadError} /></Card>
       </div>
     )
   }
   if (isLoading || !run) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   const fileStem = `${run.year}-${String(run.month).padStart(2, '0')}-${run.branch?.name ?? run.branch_id}${run.scope !== 'all' ? `-${run.scope_label}` : ''}`
-  async function download(kind) {
+  async function download() {
     setDownloadError(null)
     try {
-      const res = kind === 'bank' ? await payrollApi.bankExport(run.id) : await payrollApi.register(run.id)
-      saveBlob(res.data, `${kind === 'bank' ? 'salary-transfer' : 'salary-register'}-${fileStem}.csv`, 'text/csv')
+      const res = await payrollApi.register(run.id)
+      saveBlob(res.data, `salary-register-${fileStem}.csv`, 'text/csv')
     } catch (err) {
-      // Blob error bodies need reading before the message is available.
-      let message = apiError(err)
-      if (err?.response?.data instanceof Blob) {
-        try { message = JSON.parse(await err.response.data.text())?.message ?? message } catch { /* keep the generic one */ }
-      }
       setNotice(null)
-      setDownloadError(message)
+      setDownloadError((await blobError(err)).message)
     }
   }
 
@@ -260,7 +259,7 @@ export default function PayrollRunDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {hasPayslips && (
-            <Button variant="secondary" icon={FileSpreadsheet} onClick={() => download('register')}>Salary register</Button>
+            <Button variant="secondary" icon={FileSpreadsheet} onClick={download}>Salary register</Button>
           )}
           {canManage && ['finalized', 'paid'].includes(status) && (
             <Button variant="secondary" icon={Send} loading={busy('send')}
@@ -309,14 +308,14 @@ export default function PayrollRunDetailPage() {
       ) : status === 'finalized' ? (
         <NextStep title="Step 3 · Pay salaries, then mark as paid"
           actions={canFinalize && <>
-            {canManage && <Button variant="secondary" icon={Download} onClick={() => download('bank')}>Bank transfer file</Button>}
+            {canManage && <Button variant="secondary" icon={Download} onClick={() => setBankOpen(true)}>Bank transfer file</Button>}
             <Button variant="success" icon={Banknote} onClick={() => setPaidOpen(true)}>Mark as paid</Button>
           </>}>
-          Payslips are published. Upload the bank transfer file to your bank (or pay by cash/cheque), then record the payment here.
+          Payslips are published. Download the bank sheet and the request letter, hand them to the bank (cash and cheque staff are left out), then record the payment here.
         </NextStep>
       ) : status === 'paid' ? (
-        <NextStep tone="green" icon={PartyPopper} title={`Paid${run.paid_at ? ` on ${dateLabel(run.paid_at)}` : ''}`}
-          actions={canManage && <Button variant="secondary" icon={Download} onClick={() => download('bank')}>Bank transfer file</Button>}>
+        <NextStep tone="green" icon={CheckCircle2} title={`Paid${run.paid_at ? ` on ${dateLabel(run.paid_at)}` : ''}`}
+          actions={canManage && <Button variant="secondary" icon={Download} onClick={() => setBankOpen(true)}>Bank transfer file</Button>}>
           This month is closed for {run.scope === 'all' ? run.branch?.name : run.scope_label}. Payslips stay available to employees.
         </NextStep>
       ) : null}
@@ -351,12 +350,12 @@ export default function PayrollRunDetailPage() {
 
       {totals && (
         <Card className="flex flex-wrap items-center gap-x-8 gap-y-2 py-3 text-sm">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Statutory</span>
-          <span>PF <b>{money(Number(totals.pf_employee ?? 0) + Number(totals.pf_employer ?? 0))}</b> <span className="text-xs text-slate-400">(emp {money(totals.pf_employee)} + er {money(totals.pf_employer)})</span></span>
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Statutory</span>
+          <span>PF <b>{money(Number(totals.pf_employee ?? 0) + Number(totals.pf_employer ?? 0))}</b> <span className="text-xs text-slate-500">(emp {money(totals.pf_employee)} + er {money(totals.pf_employer)})</span></span>
           <span>ESI <b>{money(Number(totals.esi_employee ?? 0) + Number(totals.esi_employer ?? 0))}</b></span>
           <span>Prof. tax <b>{money(totals.professional_tax)}</b></span>
           <span>TDS <b>{money(totals.tds)}</b></span>
-          <span>LOP days <b>{days(totals.lop_days)}</b>{lopTotal > 0 && <span className="text-xs text-slate-400"> ({money(lopTotal)})</span>}</span>
+          <span>LOP days <b>{days(totals.lop_days)}</b>{lopTotal > 0 && <span className="text-xs text-slate-500"> ({money(lopTotal)})</span>}</span>
         </Card>
       )}
 
@@ -376,7 +375,7 @@ export default function PayrollRunDetailPage() {
                 ...(counts.new && counts.new < counts.all ? [{ key: 'new', label: 'New this month', count: counts.new }] : []),
                 ...(counts.lop ? [{ key: 'lop', label: 'Loss of pay', count: counts.lop }] : []),
               ]} />
-              <span className="text-[13px] text-slate-500">
+              <span className="text-xs text-slate-500">
                 {hasPayslips
                   ? (status === 'processed' ? 'Under review: employees can’t see these yet.' : 'Published to employees.')
                   : 'Live preview: nothing is saved until you process the run.'}
@@ -396,15 +395,15 @@ export default function PayrollRunDetailPage() {
               { key: 'name', label: 'Employee', render: (r) => (
                 <div className="flex items-center gap-2">
                   {r.warnings.length > 0 && <AlertTriangle size={14} className="shrink-0 text-amber-500" title={r.warnings.join(' ')} />}
-                  <div><p className="font-medium text-slate-800">{r.name}</p><p className="text-xs text-slate-400">{r.code}</p></div>
+                  <div><p className="font-medium text-slate-800">{r.name}</p><p className="text-xs text-slate-500">{r.code}</p></div>
                 </div>
               ) },
               { key: 'payable_days', label: 'Payable days', align: 'right', render: (r) => days(r.payable_days) },
-              { key: 'lop_days', label: 'LOP', align: 'right', render: (r) => <span className={Number(r.lop_days) > 0 ? 'font-medium text-rose-600' : 'text-slate-400'}>{days(r.lop_days)}</span> },
+              { key: 'lop_days', label: 'LOP', align: 'right', render: (r) => <span className={Number(r.lop_days) > 0 ? 'font-medium text-rose-600' : 'text-slate-500'}>{days(r.lop_days)}</span> },
               { key: 'gross_pay', label: 'Gross', align: 'right', render: (r) => money(Number(r.gross_pay) + r.lop) },
               { key: 'total_deductions', label: 'Deductions', align: 'right', render: (r) => (
                 <div><span className="text-rose-700">{money(Number(r.total_deductions) + r.lop)}</span>
-                  {r.lop > 0 && <p className="text-xs text-slate-400">LOP {money(r.lop)}</p>}</div>
+                  {r.lop > 0 && <p className="text-xs text-slate-500">LOP {money(r.lop)}</p>}</div>
               ) },
               { key: 'net_pay', label: 'Net pay', align: 'right', render: (r) => <span className="font-semibold text-slate-900">{money(r.net_pay)}</span> },
               ...(hasHistory ? [{ key: 'change', label: `vs ${MONTHS[prevPeriod.month - 1].slice(0, 3)}`, align: 'right', render: (r) => <Change row={r} /> }] : []),
@@ -418,7 +417,7 @@ export default function PayrollRunDetailPage() {
         <Modal size="lg" title={selected.name} subtitle={`${selected.code} · ${monthLabel(run.month, run.year)}`} onClose={() => setSelected(null)}
           footer={selected.id && <Button variant="secondary" icon={Download} onClick={() => openPayslipPdf(selected.id, { download: true })}>Download PDF</Button>}>
           {selected.prev && (
-            <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-600">
+            <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
               Last month: net {money(selected.prev.net)}, gross {money(selected.prev.gross)}{selected.prev.lop_days > 0 ? `, ${days(selected.prev.lop_days)} LOP` : ''}.
               {' '}This month: <Change row={selected} inline />
             </p>
@@ -433,12 +432,23 @@ export default function PayrollRunDetailPage() {
           confirmLabel="Finalize" isPending={busy('finalize')} error={action.error}
           onConfirm={() => action.mutate({ kind: 'finalize', fn: () => payrollApi.finalizeRun(run.id) })} onCancel={() => { setConfirm(null); action.reset() }}>
           {counts.warnings > 0 && <p className="mt-2 text-sm font-medium text-amber-700">{counts.warnings} payslip{counts.warnings === 1 ? ' has' : 's have'} warnings.</p>}
+          <PayrollBlockers data={action.error?.response?.data} />
         </ConfirmDialog>
       )}
       {confirm === 'reopen' && (
-        <ConfirmDialog title="Reopen this payroll run?" message="Payslips will be hidden from employees and attendance unlocked until you finalize again."
+        <ConfirmDialog title="Reopen this payroll run?" message="Payslips will be hidden from employees and attendance unlocked until you finalize again. If the bank file has already gone to the bank, tell them when amounts change."
           confirmLabel="Reopen" isPending={busy('reopen')} error={action.error}
-          onConfirm={() => action.mutate({ kind: 'reopen', fn: () => payrollApi.reopenRun(run.id) })} onCancel={() => { setConfirm(null); action.reset() }} />
+          onConfirm={() => {
+            const reason = reopenReason.trim()
+            setReasonMissing(!reason)
+            if (reason) action.mutate({ kind: 'reopen', fn: () => payrollApi.reopenRun(run.id, reason) })
+          }}
+          onCancel={() => { setConfirm(null); setReopenReason(''); setReasonMissing(false); action.reset() }}>
+          <Field label="Reason" required className="mt-3" error={reasonMissing ? 'Give a reason for reopening.' : undefined}>
+            <Textarea value={reopenReason} maxLength={500} autoFocus placeholder="e.g. Wrong incentive amount for two employees"
+              onChange={(e) => { setReopenReason(e.target.value); setReasonMissing(false) }} />
+          </Field>
+        </ConfirmDialog>
       )}
       {confirm === 'delete' && (
         <ConfirmDialog danger title="Delete this payroll run?"
@@ -446,6 +456,7 @@ export default function PayrollRunDetailPage() {
           confirmLabel="Delete run" isPending={remove.isPending} error={remove.error}
           onConfirm={() => remove.mutate()} onCancel={() => setConfirm(null)} />
       )}
+      {bankOpen && <BankExportModal run={run} rows={rows} onClose={() => setBankOpen(false)} />}
       {paidOpen && <MarkPaidModal run={run} onClose={() => setPaidOpen(false)} onDone={(m) => { setPaidOpen(false); refresh(m) }} />}
     </div>
   )
@@ -453,21 +464,90 @@ export default function PayrollRunDetailPage() {
 
 /** Net pay change vs last month: "New" if they weren't paid then, coloured when it moved 10%+. */
 function Change({ row, inline }) {
-  if (!row.prev) return <span className={cn('rounded bg-blue-50 px-1.5 py-0.5 text-[12px] font-medium text-blue-700', inline && 'ml-0')}>New</span>
+  if (!row.prev) return <span className={cn('rounded bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-700', inline && 'ml-0')}>New</span>
   const c = Math.round(row.change)
-  if (c === 0) return <span className="text-slate-400">no change</span>
+  if (c === 0) return <span className="text-slate-500">no change</span>
   const pct = row.prev.net > 0 ? Math.round((Math.abs(c) / row.prev.net) * 100) : null
   return (
     <span className={cn('whitespace-nowrap tabular-nums', row.bigChange ? (c > 0 ? 'font-semibold text-amber-700' : 'font-semibold text-rose-600') : 'text-slate-500')}
       title={`Last month ${money(row.prev.net)}`}>
-      {c > 0 ? '+' : '−'}{money(Math.abs(c))}{pct !== null && pct > 0 && <span className="ml-1 text-[11px] opacity-80">({pct}%)</span>}
+      {c > 0 ? '+' : '−'}{money(Math.abs(c))}{pct !== null && pct > 0 && <span className="ml-1 text-2xs opacity-80">({pct}%)</span>}
     </span>
+  )
+}
+
+/** Reads the JSON error a blob request returns ({ message, missing? }). */
+async function blobError(err) {
+  if (err?.response?.data instanceof Blob) {
+    try { return JSON.parse(await err.response.data.text()) } catch { /* fall through */ }
+  }
+  return { message: apiError(err) }
+}
+
+function BankExportModal({ run, rows, onClose }) {
+  const today = todayISO()
+  const [chequeNo, setChequeNo] = useState(run.payment_reference ?? '')
+  const [chequeDate, setChequeDate] = useState(today)
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState(null)
+  const [excluded, setExcluded] = useState([])
+  const stem = `bulk-salary-${run.branch?.name ?? run.branch_id}-${run.year}-${String(run.month).padStart(2, '0')}`.toLowerCase().replace(/\s+/g, '-')
+
+  async function get(format) {
+    setBusy(format)
+    setError(null)
+    setExcluded([])
+    try {
+      const res = await payrollApi.bankExport(run.id, { format, cheque_no: chequeNo || undefined, cheque_date: chequeDate })
+      // Zero-net staff are left out of the file; the API names their codes in this header.
+      const codes = String(res.headers?.['x-excluded-employees'] ?? '').split(',').map((c) => c.trim()).filter(Boolean)
+      setExcluded(codes.map((c) => { const r = rows.find((x) => x.code === c); return r ? `${r.name} (${c})` : c }))
+      format === 'pdf'
+        ? saveBlob(res.data, `${stem}-letter.pdf`, 'application/pdf')
+        : saveBlob(res.data, `${stem}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    } catch (err) {
+      setError(await blobError(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Modal size="sm" title="Bank transfer" subtitle={`${run.branch?.name} · ${monthLabel(run.month, run.year)}`} onClose={onClose}
+      footer={<>
+        <Button variant="secondary" icon={FileText} loading={busy === 'pdf'} disabled={!!busy} onClick={() => get('pdf')}>Request letter (PDF)</Button>
+        <Button icon={FileSpreadsheet} loading={busy === 'xlsx'} disabled={!!busy} onClick={() => get('xlsx')}>Bank sheet (Excel)</Button>
+      </>}>
+      <div className="space-y-4">
+        {error && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            <p>{error.message}</p>
+            {error.missing?.length > 0 && <ul className="mt-1 list-disc pl-5">{error.missing.map((n) => <li key={n}>{n}</li>)}</ul>}
+            <PayrollBlockers data={error} />
+          </div>
+        )}
+        {excluded.length > 0 && (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
+            <p>{excluded.length} employee{excluded.length === 1 ? '' : 's'} with zero net pay {excluded.length === 1 ? 'was' : 'were'} left out of the file: {excluded.join(', ')}.</p>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Cheque no."><Input value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="000112" /></Field>
+          <Field label="Cheque date"><Input type="date" value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} /></Field>
+        </div>
+        <p className="text-sm text-slate-500">
+          Debit account: <span className="font-medium text-slate-800">{run.branch?.salary_debit_account || 'not set'}</span>
+          {!run.branch?.salary_debit_account && <> · <Link to="/settings/branches" className="text-blue-600 underline">set it on the branch</Link></>}
+        </p>
+      </div>
+    </Modal>
   )
 }
 
 function MarkPaidModal({ run, onClose, onDone }) {
   const [reference, setReference] = useState('')
-  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10))
+  const [paidOn, setPaidOn] = useState(todayISO())
   const save = useMutation({
     mutationFn: () => payrollApi.markPaid(run.id, { payment_reference: reference || undefined, paid_on: paidOn }),
     onSuccess: (res) => onDone(res.data?.message),
@@ -478,7 +558,7 @@ function MarkPaidModal({ run, onClose, onDone }) {
       <div className="space-y-4">
         <ErrorBanner error={save.error} />
         <Field label="Payment reference" hint="e.g. the bank's bulk NEFT batch number"><Input value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
-        <Field label="Paid on"><Input type="date" value={paidOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPaidOn(e.target.value)} /></Field>
+        <Field label="Paid on"><Input type="date" value={paidOn} max={todayISO()} onChange={(e) => setPaidOn(e.target.value)} /></Field>
         <p className="flex items-start gap-1.5 text-xs text-slate-500"><ArrowRight size={13} className="mt-0.5 shrink-0" /> After this the run can’t be reopened or deleted.</p>
       </div>
     </Modal>

@@ -78,15 +78,15 @@ function ComponentsTab({ branchId }) {
         columns={[
           { key: 'name', label: 'Component', render: (c) => (
             <div className={cn(!c.is_active && 'opacity-50')}>
-              <p className="font-medium text-slate-800">{c.name} {c.code && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500">{c.code}</span>}</p>
-              <p className="text-xs text-slate-400">{c.structures_count ?? 0} employee line(s)</p>
+              <p className="font-medium text-slate-800">{c.name} {c.code && <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-2xs text-slate-500">{c.code}</span>}</p>
+              <p className="text-xs text-slate-500">{c.structures_count ?? 0} employee line(s)</p>
             </div>
           ) },
           { key: 'type', label: 'Type', render: (c) => <StatusPill dot={false} tone={c.type === 'earning' ? 'green' : 'red'} label={c.type === 'earning' ? 'Earning' : 'Deduction'} /> },
           { key: 'calc', label: 'Calculation', render: (c) => <span className="text-sm text-slate-600">{c.calculation_type === 'percentage' ? `% of ${c.percentage_of === 'gross' ? 'gross' : 'basic'}` : 'Fixed amount'}</span> },
           { key: 'flags', label: 'Behaviour', render: (c) => (
             <div className="flex flex-wrap gap-1">
-              {FLAGS.filter(([k]) => c[k]).map(([k, label]) => <span key={k} className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[12px] font-medium text-blue-700">{label}</span>)}
+              {FLAGS.filter(([k]) => c[k]).map(([k, label]) => <span key={k} className="rounded-md bg-blue-50 px-1.5 py-0.5 text-xs font-medium text-blue-700">{label}</span>)}
             </div>
           ) },
           { key: 'status', label: 'Status', render: (c) => <StatusPill status={c.is_active ? 'active' : 'inactive'} /> },
@@ -189,7 +189,7 @@ function StatutoryTab({ branchId }) {
         return (
           <Card key={type} className="flex flex-col">
             <div className="flex items-start gap-3">
-              <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', rule?.is_active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-400')}><Icon size={18} /></div>
+              <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', rule?.is_active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500')}><Icon size={18} /></div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <h3 className="font-semibold text-slate-900">{title}</h3>
@@ -341,7 +341,7 @@ function SlabEditor({ slabs, onChange }) {
   const update = (i, idx, value) => onChange(slabs.map((s, j) => (j === i ? s.map((v, k) => (k === idx ? (value === '' ? null : Number(value)) : v)) : s)))
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200">
-      <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 bg-slate-50 px-3 py-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">
+      <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
         <span>Income from (₹)</span><span>Up to (₹, blank = no limit)</span><span>Tax (₹)</span><span />
       </div>
       {slabs.map((slab, i) => (
@@ -382,7 +382,7 @@ function OvertimeTab({ branchId, branchName }) {
     <div className="grid items-start gap-6 lg:grid-cols-3">
       <Card padded={false} className="lg:col-span-2">
         <div className="flex items-start gap-3 border-b border-slate-100 px-5 py-4">
-          <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', rule ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-400')}><Timer size={18} /></div>
+          <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', rule ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500')}><Timer size={18} /></div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-slate-900">Overtime rule{branchName ? ` — ${branchName}` : ''}</h3>
@@ -402,7 +402,7 @@ function OvertimeTab({ branchId, branchName }) {
               <div key={label} className="px-5 py-4">
                 <dt className="text-xs font-medium text-slate-500">{label}</dt>
                 <dd className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{value}</dd>
-                <p className="mt-0.5 text-xs text-slate-400">{hint}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{hint}</p>
               </div>
             ))}
           </dl>
@@ -413,7 +413,7 @@ function OvertimeTab({ branchId, branchName }) {
         )}
       </Card>
       <Card>
-        <h3 className="text-[14px] font-semibold text-slate-900">How it's paid</h3>
+        <h3 className="text-sm font-semibold text-slate-900">How it's paid</h3>
         <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-slate-600">
           <li>Employees claim extra hours from <strong>Overtime</strong>; approvers decide in <strong>Approvals</strong>.</li>
           <li>Each payroll run adds an <strong>Overtime</strong> earning: approved hours × multiplier × hourly basic (monthly basic ÷ 208 hours).</li>

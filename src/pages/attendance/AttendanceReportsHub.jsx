@@ -12,7 +12,7 @@ import { useAuthStore } from '@/store/authStore'
 import { dateLabel, number } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, Select, Input, Table, StatusPill, EmptyState, Pagination, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, Button, Select, Input, Table, StatusPill, EmptyState, Pagination, ErrorBanner, QueryError } from '@/components/ui/kit'
 import EmployeePicker from '@/components/ui/EmployeePicker'
 
 /** The report catalogue, grouped the way HR thinks about it. */
@@ -53,7 +53,7 @@ const STATUS_TONE = {
 }
 const CODE_STYLE = {
   P: 'text-emerald-700', HD: 'bg-amber-50 text-amber-700', A: 'bg-rose-50 font-semibold text-rose-700', L: 'bg-violet-50 text-violet-700',
-  WO: 'text-slate-400', H: 'bg-teal-50 text-teal-700', '-': 'text-slate-300',
+  WO: 'text-slate-500', H: 'bg-teal-50 text-teal-700', '-': 'text-slate-300',
 }
 
 /**
@@ -85,8 +85,11 @@ export default function AttendanceReportsHub() {
   }
 
   const { data: departments } = useQuery({ queryKey: ['departments-all'], queryFn: () => departmentApi.list({ per_page: 200 }).then((r) => r.data.data ?? r.data) })
-  const query = useMemo(() => Object.fromEntries(Object.entries({ ...filters, status: type === 'daily' ? filters.status : '' }).filter(([, v]) => v)), [params, type]) // eslint-disable-line react-hooks/exhaustive-deps
-  const { data: report, isLoading, isFetching, error } = useQuery({
+  const query = useMemo(() => Object.fromEntries(Object.entries({
+    from: filters.from, to: filters.to, branch_id: filters.branch_id, department_id: filters.department_id,
+    employee_id: filters.employee_id, status: type === 'daily' ? filters.status : '',
+  }).filter(([, v]) => v)), [filters.from, filters.to, filters.branch_id, filters.department_id, filters.employee_id, filters.status, type])
+  const { data: report, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['attendance-report', type, query, page],
     queryFn: () => attendanceApi.report(type, { ...query, page, per_page: 100 }).then((r) => r.data.data),
     placeholderData: keepPreviousData,
@@ -112,7 +115,7 @@ export default function AttendanceReportsHub() {
         <Card padded={false} className="h-fit">
           {['Summaries', 'Registers', 'Exceptions', 'Punches'].map((group) => (
             <div key={group} className="border-b border-slate-100 px-2 py-2 last:border-0">
-              <p className="px-2 pb-1 pt-1 text-[12px] font-semibold uppercase tracking-wider text-slate-400">{group}</p>
+              <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wider text-slate-500">{group}</p>
               {REPORTS.filter((r) => r.group === group).map((r) => {
                 const Icon = r.icon
                 const active = r.key === type
@@ -121,8 +124,8 @@ export default function AttendanceReportsHub() {
                     className={cn('flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors', active ? 'bg-blue-50' : 'hover:bg-slate-50')}>
                     <Icon size={16} className={cn('mt-0.5 shrink-0', active ? 'text-blue-600' : 'text-slate-400')} />
                     <span className="min-w-0">
-                      <span className={cn('block text-[14px] font-medium', active ? 'text-blue-700' : 'text-slate-800')}>{TITLES[r.key]}</span>
-                      <span className="block text-[12px] leading-snug text-slate-500">{r.hint}</span>
+                      <span className={cn('block text-sm font-medium', active ? 'text-blue-700' : 'text-slate-800')}>{TITLES[r.key]}</span>
+                      <span className="block text-xs leading-snug text-slate-500">{r.hint}</span>
                     </span>
                   </button>
                 )
@@ -176,14 +179,16 @@ export default function AttendanceReportsHub() {
 
           <ErrorBanner error={error ?? exporter.error} />
 
-          {isLoading || !report ? (
+          {error && !report ? (
+            <Card><QueryError title="Couldn’t load this report" onRetry={refetch} retrying={isFetching} error={error} /></Card>
+          ) : isLoading || !report ? (
             <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
           ) : (
             <>
               <Totals report={report} />
               <Card padded={false} className={cn('transition-opacity', isFetching && 'opacity-60')}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-5 py-3">
-                  <p className="text-[16px] font-semibold text-slate-900">{report.title}</p>
+                  <p className="text-base font-semibold text-slate-900">{report.title}</p>
                   <p className="text-xs text-slate-500">{dateLabel(report.period.from)} – {dateLabel(report.period.to)} · {report.period.days} day{report.period.days === 1 ? '' : 's'}
                     {report.meta ? ` · ${number(report.meta.total)} rows` : ` · ${report.rows.length} employees`}</p>
                 </div>
@@ -214,7 +219,7 @@ function Totals({ report }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
       {items.map(([key, label, suffix]) => (
-        <div key={key} className="rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs">
+        <div key={key} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <p className="text-xs font-medium text-slate-500">{label}</p>
           <p className="mt-0.5 text-xl font-semibold tabular-nums text-slate-900">{report.totals[key] ?? '—'}{report.totals[key] != null && suffix}</p>
         </div>
@@ -223,14 +228,24 @@ function Totals({ report }) {
   )
 }
 
+/** The URL only if it is http(s): API data must not inject javascript:/data: links. */
+function safeHref(url) {
+  try {
+    const parsed = new URL(url, window.location.origin)
+    return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null
+  } catch {
+    return null
+  }
+}
+
 function cell(row, col) {
   const v = row[col.key]
   if (v === null || v === undefined || v === '') return <span className="text-slate-300">—</span>
   if (col.type === 'status') return <StatusPill tone={STATUS_TONE[row[col.status_key]] ?? 'slate'} label={v} />
   if (col.type === 'percent') return <span className={cn(v < 75 ? 'text-rose-600' : v < 90 ? 'text-amber-600' : 'text-emerald-700')}>{v}%</span>
   if (col.type === 'date') return <span className="whitespace-nowrap">{dateLabel(v, { day: '2-digit', month: 'short' })}</span>
-  if (col.type === 'link' && row[col.href_key]) {
-    return <a href={row[col.href_key]} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline">{v}<ExternalLink size={11} /></a>
+  if (col.type === 'link' && safeHref(row[col.href_key])) {
+    return <a href={safeHref(row[col.href_key])} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline">{v}<ExternalLink size={11} /></a>
   }
   return v
 }
@@ -251,7 +266,7 @@ function MusterGrid({ report }) {
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[12px]">
+        <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
               <th className="sticky left-0 z-10 min-w-[170px] bg-slate-50 px-3 py-2 text-left font-semibold">Employee</th>
@@ -260,7 +275,7 @@ function MusterGrid({ report }) {
                 return (
                   <th key={d} className={cn('min-w-[28px] px-0.5 py-1.5 text-center font-medium', [0, 6].includes(day.getDay()) && 'bg-slate-100')}>
                     <span className="block text-slate-700">{day.getDate()}</span>
-                    <span className="block text-[9px] uppercase">{day.toLocaleDateString('en-IN', { weekday: 'narrow' })}</span>
+                    <span className="block text-[9px] uppercase">{dateLabel(day, { weekday: 'narrow' })}</span>
                   </th>
                 )
               })}
@@ -272,7 +287,7 @@ function MusterGrid({ report }) {
               <tr key={row.employee_id} className="hover:bg-slate-50/60">
                 <td className="sticky left-0 z-10 bg-white px-3 py-1.5">
                   <p className="truncate font-medium text-slate-900">{row.name}</p>
-                  <p className="text-[11px] text-slate-400">{row.employee_code}</p>
+                  <p className="text-2xs text-slate-500">{row.employee_code}</p>
                 </td>
                 {report.dates.map((d) => {
                   const c = row.cells[d]
@@ -284,7 +299,7 @@ function MusterGrid({ report }) {
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-5 py-3 text-[12px] text-slate-500">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
         {Object.entries(report.legend).map(([code, label]) => (
           <span key={code}><span className={cn('mr-1 rounded px-1 font-semibold', CODE_STYLE[code])}>{code}</span>{label}</span>
         ))}

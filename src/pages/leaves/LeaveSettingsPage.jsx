@@ -1,17 +1,18 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { SlidersHorizontal, Plus, Pencil, Trash2, ArrowRight, ArrowUp, ArrowDown, X, Save, GitBranch } from 'lucide-react'
-import { leaveApi, approvalApi } from '@/lib/api/leaves'
+import { SlidersHorizontal, Plus, Pencil, Trash2, Save } from 'lucide-react'
+import { leaveApi } from '@/lib/api/leaves'
 import { branchApi } from '@/lib/api/departments'
 import { useAuthStore } from '@/store/authStore'
 import { ACCRUAL_LABELS, typeColor, FALLBACK_COLORS } from '@/lib/leave'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, IconButton, Tabs, Modal, Field, Input, Select, Toggle, StatusPill, EmptyState, ErrorBanner } from '@/components/ui/kit'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import { PageHeader, Card, Button, IconButton, Modal, Field, Input, Select, Toggle, StatusPill, EmptyState, ErrorBanner } from '@/components/ui/kit'
 
 export default function LeaveSettingsPage() {
   const activeBranchId = useAuthStore((s) => s.activeBranchId)
-  const [tab, setTab] = useState('policies')
   const [branchId, setBranchId] = useState(activeBranchId ?? '')
 
   const { data: branches = [] } = useQuery({
@@ -23,17 +24,16 @@ export default function LeaveSettingsPage() {
   return (
     <div className="space-y-5">
       <PageHeader icon={SlidersHorizontal} title="Leave settings"
-        subtitle="Leave types and their rules, and who approves requests — per branch."
+        subtitle="Leave types and their rules, per branch."
         actions={branches.length > 1 && (
           <Select className="w-auto" value={branch} onChange={(e) => setBranchId(Number(e.target.value))}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
         )} />
 
-      <Tabs value={tab} onChange={setTab} tabs={[{ key: 'policies', label: 'Leave policies' }, { key: 'flows', label: 'Approval flows' }]} />
+      <p className="text-sm text-slate-500">Who approves leave is set in <Link to="/settings/approvals" className="font-medium text-blue-600 hover:underline">Approval hierarchy</Link>.</p>
 
-      {!branch ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div>
-        : tab === 'policies' ? <Policies branchId={branch} /> : <Flows branchId={branch} />}
+      {!branch ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : <Policies branchId={branch} />}
     </div>
   )
 }
@@ -58,6 +58,7 @@ function policyFacts(t) {
 function Policies({ branchId }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null) // type | 'new'
+  const [deleting, setDeleting] = useState(null)
 
   const { data: types = [], isLoading } = useQuery({
     queryKey: ['leave-types', 'settings', branchId],
@@ -78,7 +79,7 @@ function Policies({ branchId }) {
         <p className="text-sm text-slate-500">{types.length} leave type(s)</p>
         <Button icon={Plus} onClick={() => setEditing('new')}>Add leave type</Button>
       </div>
-      <ErrorBanner error={remove.error ?? toggle.error} />
+      <ErrorBanner error={toggle.error} />
 
       {isLoading ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : types.length === 0 ? (
         <Card><EmptyState title="No leave types yet" description="Add the leave your organisation offers — casual, sick, earned…" /></Card>
@@ -91,20 +92,20 @@ function Policies({ branchId }) {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-slate-900">{t.name}</p>
-                    {t.code && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500">{t.code}</span>}
+                    {t.code && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-2xs text-slate-500">{t.code}</span>}
                     {!t.paid && <StatusPill tone="red" dot={false} label="Unpaid" />}
                     {!t.is_active && <StatusPill status="inactive" label="Switched off" />}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {policyFacts(t).map((f) => <span key={f} className="rounded-lg bg-slate-50 px-2 py-0.5 text-[12px] text-slate-600 ring-1 ring-slate-200">{f}</span>)}
+                    {policyFacts(t).map((f) => <span key={f} className="rounded-lg bg-slate-50 px-2 py-0.5 text-xs text-slate-600 ring-1 ring-slate-200">{f}</span>)}
                   </div>
-                  {t.leaves_count > 0 && <p className="mt-2 text-xs text-slate-400">{t.leaves_count} request(s) on record</p>}
+                  {t.leaves_count > 0 && <p className="mt-2 text-xs text-slate-500">{t.leaves_count} request(s) on record</p>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <IconButton icon={Pencil} label="Edit" tone="primary" onClick={() => setEditing(t)} />
                   {t.leaves_count > 0
                     ? <Toggle checked={t.is_active} onChange={() => toggle.mutate(t)} />
-                    : <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => { if (confirm(`Delete ${t.name}?`)) remove.mutate(t.id) }} />}
+                    : <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleting(t)} />}
                 </div>
               </div>
             </Card>
@@ -113,6 +114,10 @@ function Policies({ branchId }) {
       )}
 
       {editing && <PolicyModal type={editing === 'new' ? null : editing} branchId={branchId} onClose={() => setEditing(null)} />}
+      {deleting && <ConfirmDialog danger title={`Delete ${deleting.name}?`} message="No requests use this leave type yet, so it is removed completely."
+        confirmLabel="Delete" isPending={remove.isPending} error={remove.error}
+        onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+        onCancel={() => { setDeleting(null); remove.reset() }} />}
     </div>
   )
 }
@@ -235,94 +240,5 @@ function PolicyModal({ type, branchId, onClose }) {
         </div>
       </div>
     </Modal>
-  )
-}
-
-// ── Approval flows ─────────────────────────────────────────────────────────
-
-function Flows({ branchId }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['approval-flows', branchId],
-    queryFn: () => approvalApi.flows({ branch_id: branchId }).then((r) => r.data),
-  })
-
-  if (isLoading) return <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div>
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-500">Each request goes through these steps in order. Branch and tenant admins can always step in; nobody approves their own request or two steps of the same one.</p>
-      {(data?.data ?? []).map((flow) => (
-        <FlowCard key={`${branchId}-${flow.module}`} flow={flow} branchId={branchId} types={data?.approver_types ?? []} />
-      ))}
-    </div>
-  )
-}
-
-function FlowCard({ flow, branchId, types }) {
-  const qc = useQueryClient()
-  const [editing, setEditing] = useState(false)
-  const [steps, setSteps] = useState(() => flow.steps.map((s) => s.approver_type))
-  const [allBranches, setAllBranches] = useState(false)
-
-  const save = useMutation({
-    mutationFn: () => approvalApi.saveFlow(branchId, flow.module, { steps: steps.map((t) => ({ approver_type: t })), apply_to_all_branches: allBranches }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['approval-flows'] }); setEditing(false) },
-  })
-  const move = (i, d) => setSteps((s) => { const n = [...s]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n })
-
-  return (
-    <Card>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><GitBranch size={17} /></div>
-          <div>
-            <p className="font-semibold text-slate-900">{flow.label}</p>
-            {!editing && (
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                {flow.steps.length === 0 ? <span className="text-sm text-slate-500">Approved automatically</span> : flow.steps.map((s, i) => (
-                  <span key={i} className="inline-flex items-center gap-1.5">
-                    {i > 0 && <ArrowRight size={13} className="text-slate-300" />}
-                    <span className="rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">{s.label}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        {!editing && <Button variant="secondary" size="sm" icon={Pencil} onClick={() => { setSteps(flow.steps.map((s) => s.approver_type)); setEditing(true) }}>Edit</Button>}
-      </div>
-
-      {editing && (
-        <div className="mt-4 space-y-3">
-          <ErrorBanner error={save.error} />
-          {steps.length === 0 && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">No steps: requests are approved as soon as they’re submitted.</p>}
-          {steps.map((t, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <span className="w-14 shrink-0 text-xs font-semibold text-slate-400">Step {i + 1}</span>
-              <Select value={t} onChange={(e) => setSteps((s) => s.map((x, j) => (j === i ? e.target.value : x)))}>
-                {types.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-              </Select>
-              <IconButton icon={ArrowUp} label="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
-              <IconButton icon={ArrowDown} label="Move down" disabled={i === steps.length - 1} onClick={() => move(i, 1)} />
-              <IconButton icon={X} label="Remove" tone="danger" onClick={() => setSteps((s) => s.filter((_, j) => j !== i))} />
-            </div>
-          ))}
-          {steps.length < 4 && (
-            <Button variant="ghost" size="sm" icon={Plus} onClick={() => setSteps((s) => [...s, s.length === 0 ? 'manager' : 'hr'])}>Add step</Button>
-          )}
-          <p className="text-xs text-slate-400">{types.find((x) => x.value === steps[0])?.hint}</p>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              <input type="checkbox" checked={allBranches} onChange={(e) => setAllBranches(e.target.checked)} className="rounded border-slate-300" />
-              Use for all my branches
-            </label>
-            <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>
-              <Button icon={Save} loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </Card>
   )
 }

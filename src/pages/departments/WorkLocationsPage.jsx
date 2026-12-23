@@ -91,12 +91,12 @@ export default function WorkLocationsPage() {
     { key: 'name', label: 'Location', render: (l) => (
       <div>
         <span className="font-medium text-slate-900">{l.name}</span>
-        {l.code && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-slate-600">{l.code}</span>}
+        {l.code && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600">{l.code}</span>}
         {(l.city || l.state) && <p className="text-xs text-slate-500">{[l.city, l.state].filter(Boolean).join(', ')}</p>}
       </div>
     ) },
     { key: 'type', label: 'Type', render: (l) => <StatusPill tone={TYPE_TONES[l.type]} dot={false} label={TYPES[l.type] ?? l.type} /> },
-    { key: 'branch', label: 'Branch', render: (l) => l.branch?.name ?? <span className="text-slate-400">Any</span> },
+    { key: 'branch', label: 'Branch', render: (l) => l.branch?.name ?? <span className="text-slate-500">Any</span> },
     { key: 'people', label: 'People', align: 'right', render: (l) => l.employees_count ?? 0 },
     { key: 'status', label: 'Status', render: (l) => <StatusPill status={l.is_active ? 'active' : 'inactive'} /> },
     ...(editable ? [{ key: 'actions', label: '', align: 'right', render: (l) => (
@@ -144,7 +144,7 @@ export default function WorkLocationsPage() {
             <Button variant="danger" icon={Trash2} loading={deleteMut.isPending} onClick={() => deleteMut.mutate(deleting.id)}>Delete</Button>
           </>}>
           <ErrorBanner error={deleteMut.error} className="mb-3" />
-          <p className="text-[14px] text-slate-600">Delete <strong className="text-slate-900">{deleting.name}</strong>?</p>
+          <p className="text-sm text-slate-600">Delete <strong className="text-slate-900">{deleting.name}</strong>?</p>
         </Modal>
       )}
     </div>

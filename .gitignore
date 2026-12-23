@@ -26,3 +26,7 @@ dev-dist
 *.njsproj
 *.sln
 *.sw?
+
+# Local backups and reports
+*.bak-*
+playwright-report/

@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, ArrowRight, Check, User, Briefcase, KeyRound, Sparkles,
-  Cake, PencilLine, Mail, Copy, CheckCircle2, PartyPopper, RefreshCw,
+  ArrowLeft, ArrowRight, Check, User, Briefcase, KeyRound, Shuffle,
+  Cake, PencilLine, Mail, Copy, CheckCircle2, RefreshCw,
 } from 'lucide-react'
 import { employeeApi } from '@/lib/api/employees'
 import { departmentApi, designationApi, branchApi, workLocationApi } from '@/lib/api/departments'
@@ -15,7 +15,8 @@ import { userApi } from '@/lib/api/users'
 import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { cn } from '@/lib/utils'
-import { Select } from '@/components/ui/kit'
+import { Select, Button, IconButton, Field, Input, Toggle, ErrorBanner, fieldClass } from '@/components/ui/kit'
+import { todayISO, clock12 } from '@/lib/format'
 
 const optional = (s) => s.optional().or(z.literal(''))
 
@@ -42,17 +43,14 @@ const schema = z.object({
   marital_status: optional(z.enum(['single', 'married', 'divorced', 'widowed'])),
   // Step 4 — account & access
   create_login: z.boolean(),
-  password_option: z.enum(['auto', 'dob', 'manual']),
+  password_option: z.enum(['auto', 'manual']),
   password: optional(z.string()),
   role: optional(z.string()),
   send_welcome_email: z.boolean(),
 }).superRefine((data, ctx) => {
   if (!data.create_login) return
-  if (data.password_option === 'manual' && (!data.password || data.password.length < 6)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['password'], message: 'Password must be at least 6 characters.' })
-  }
-  if (data.password_option === 'dob' && !data.date_of_birth) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['date_of_birth'], message: 'Add a date of birth in Personal Details to use this option.' })
+  if (data.password_option === 'manual' && !/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(data.password ?? '')) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['password'], message: 'Use at least 8 characters, with a letter and a number.' })
   }
 })
 
@@ -63,15 +61,14 @@ const STEPS = [
   { key: 'account', label: 'Account & Access', icon: KeyRound, fields: ['create_login', 'password_option', 'password', 'role', 'send_welcome_email'] },
 ]
 
-const inputCls = (hasError) => cn(
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[14px] shadow-xs text-slate-900 placeholder:text-slate-400 outline-none transition-all focus:border-blue-500 focus:ring-3 focus:ring-blue-500/15',
-  hasError && 'border-rose-400 ring-3 ring-rose-500/15'
-)
+// Kit inputs carry the base styling; this only adds the error ring.
+const errCls = (hasError) => hasError && 'border-rose-400 ring-3 ring-rose-500/15'
 
 export default function AddEmployeeWizard() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const activeBranchId = useAuthStore((s) => s.activeBranchId)
+  const myBranches = useAuthStore((s) => s.branches)
   const { can } = useRole()
   const canAssignRole = can('users.manage')
 
@@ -87,7 +84,7 @@ export default function AddEmployeeWizard() {
     defaultValues: {
       employment_type: 'full_time',
       branch_id: activeBranchId ?? '',
-      date_of_joining: new Date().toISOString().slice(0, 10),
+      date_of_joining: todayISO(),
       create_login: true,
       password_option: 'auto',
       send_welcome_email: true,
@@ -105,24 +102,37 @@ export default function AddEmployeeWizard() {
 
   const { data: branchesData } = useQuery({
     queryKey: ['branches'],
-    queryFn: () => branchApi.list().then((r) => r.data),
+    queryFn: () => branchApi.list().then((r) => r.data?.data ?? []),
   })
 
-  const { data: deptsData } = useQuery({
-    queryKey: ['departments', values.branch_id],
+  // Branches from login fill the list instantly; the API list replaces them when it arrives.
+  const branchList = branchesData ?? myBranches ?? []
+
+  // The default branch is set before the options load, so the select drops it; re-apply once they arrive.
+  useEffect(() => {
+    const list = branchList
+    const pick = list.find((b) => String(b.id) === String(activeBranchId)) ?? (list.length === 1 ? list[0] : null)
+    const cur = String(values.branch_id ?? '')
+    if (pick && (!cur || cur === String(pick.id))) setValue('branch_id', String(pick.id))
+  }, [branchList]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const { data: deptsData, isLoading: loadingDepts } = useQuery({
+    queryKey: ['departments', String(values.branch_id ?? '')],
     queryFn: () => departmentApi.list({ branch_id: values.branch_id }).then((r) => r.data?.data ?? r.data ?? []),
     enabled: !!values.branch_id,
   })
 
-  const { data: desigData } = useQuery({
-    queryKey: ['designations', values.department_id, values.branch_id],
-    queryFn: () => designationApi.list({ department_id: values.department_id || undefined, branch_id: values.branch_id }).then((r) => r.data?.data ?? r.data ?? []),
+  // The branch list is fetched once and narrowed by department here, so changing department is instant.
+  const { data: branchDesigs, isLoading: loadingDesigs } = useQuery({
+    queryKey: ['designations', String(values.branch_id ?? '')],
+    queryFn: () => designationApi.list({ branch_id: values.branch_id }).then((r) => r.data?.data ?? []),
     enabled: !!values.branch_id,
   })
+  const desigData = (branchDesigs ?? []).filter((d) => !values.department_id || String(d.department_id) === String(values.department_id))
 
-  const { data: managersData } = useQuery({
-    queryKey: ['employees', 'managers', values.branch_id],
-    queryFn: () => employeeApi.list({ branch_id: values.branch_id, status: 'active' }).then((r) => r.data?.data ?? []),
+  const { data: managersData, isLoading: loadingManagers } = useQuery({
+    queryKey: ['employees', 'managers', String(values.branch_id ?? '')],
+    queryFn: () => employeeApi.list({ branch_id: values.branch_id, status: 'active', per_page: 200, fields: 'lite' }).then((r) => r.data?.data ?? []),
     enabled: !!values.branch_id,
   })
 
@@ -136,8 +146,8 @@ export default function AddEmployeeWizard() {
     queryKey: ['work-locations', 'active'],
     queryFn: () => workLocationApi.list({ active: 1 }).then((r) => r.data.data),
   })
-  const { data: shiftsData } = useQuery({
-    queryKey: ['shifts', values.branch_id],
+  const { data: shiftsData, isLoading: loadingShifts } = useQuery({
+    queryKey: ['shifts', String(values.branch_id ?? '')],
     queryFn: () => shiftApi.list({ branch_id: values.branch_id }).then((r) => r.data?.data ?? r.data ?? []),
     enabled: !!values.branch_id,
   })
@@ -210,31 +220,27 @@ export default function AddEmployeeWizard() {
         </p>
 
         {credentials && (
-          <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50/60 p-5 text-left">
+          <div className="mt-6 rounded-xl border border-primary/15 bg-primary-soft p-5 text-left">
             <div className="mb-3 flex items-center gap-2">
-              <KeyRound size={15} className="text-blue-600" />
-              <p className="text-[14px] font-bold text-slate-800">Login Credentials</p>
+              <KeyRound size={15} className="text-primary" />
+              <p className="text-sm font-bold text-slate-800">Login Credentials</p>
             </div>
             <div className="space-y-2.5">
               <div className="rounded-xl bg-white px-3.5 py-2.5">
-                <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Email</p>
-                <p className="text-[13.5px] font-medium text-slate-800">{credentials.email}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p>
+                <p className="text-xs font-medium text-slate-800">{credentials.email}</p>
               </div>
               <div className="flex items-center justify-between rounded-xl bg-white px-3.5 py-2.5">
                 <div>
-                  <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Temporary Password</p>
-                  <p className="font-mono text-[15px] font-semibold text-slate-800">{credentials.password}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Temporary Password</p>
+                  <p className="font-mono text-sm font-semibold text-slate-800">{credentials.password}</p>
                 </div>
-                <button onClick={copyPassword}
-                  className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-200">
-                  {copied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
+                <Button variant="secondary" size="sm" icon={copied ? Check : Copy} onClick={copyPassword}>{copied ? 'Copied' : 'Copy'}</Button>
               </div>
             </div>
 
             <div className={cn(
-              'mt-3 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px]',
+              'mt-3 flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs',
               credentials.email_sent ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
             )}>
               <Mail size={14} className="shrink-0" />
@@ -246,14 +252,8 @@ export default function AddEmployeeWizard() {
         )}
 
         <div className="mt-7 flex justify-center gap-3">
-          <button onClick={resetWizard}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-            <RefreshCw size={14} /> Add Another
-          </button>
-          <button onClick={() => navigate(`/employees/${employee.id}`)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700">
-            View Profile <ArrowRight size={14} />
-          </button>
+          <Button variant="secondary" icon={RefreshCw} onClick={resetWizard}>Add another</Button>
+          <Button onClick={() => navigate(`/employees/${employee.id}`)}>View profile <ArrowRight size={16} aria-hidden="true" /></Button>
         </div>
       </div>
     )
@@ -264,12 +264,10 @@ export default function AddEmployeeWizard() {
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-6 flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100">
-          <ArrowLeft size={18} />
-        </button>
+        <IconButton icon={ArrowLeft} label="Back" onClick={() => navigate(-1)} />
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Add Employee</h1>
-          <p className="text-[14px] text-slate-500">A few quick steps — only the essentials are required.</p>
+          <p className="text-sm text-slate-500">A few quick steps — only the essentials are required.</p>
         </div>
       </div>
 
@@ -279,72 +277,71 @@ export default function AddEmployeeWizard() {
           <div key={s.key} className="flex flex-1 items-center last:flex-none">
             <div className="flex flex-col items-center gap-1.5">
               <div className={cn(
-                'flex h-9 w-9 items-center justify-center rounded-full border-2 text-[14px] font-bold transition-all',
-                i < step ? 'border-blue-600 bg-blue-600 text-white' :
-                i === step ? 'border-blue-600 bg-white text-blue-600' :
+                'flex h-9 w-9 items-center justify-center rounded-full border-2 text-sm font-bold transition-all',
+                i < step ? 'border-primary bg-primary text-white' :
+                i === step ? 'border-primary bg-white text-primary' :
                 'border-slate-200 bg-white text-slate-300'
               )}>
                 {i < step ? <Check size={15} /> : i + 1}
               </div>
-              <span className={cn('hidden text-[12px] font-medium sm:block', i === step ? 'text-blue-600' : 'text-slate-400')}>
+              <span className={cn('hidden text-xs font-medium sm:block', i === step ? 'text-primary' : 'text-slate-500')}>
                 {s.label}
               </span>
             </div>
             {i < STEPS.length - 1 && (
-              <div className={cn('mx-1.5 h-0.5 flex-1 rounded-full transition-colors', i < step ? 'bg-blue-600' : 'bg-slate-200')} />
+              <div className={cn('mx-1.5 h-0.5 flex-1 rounded-full transition-colors', i < step ? 'bg-primary' : 'bg-slate-200')} />
             )}
           </div>
         ))}
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <div className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-sm">
+      {/* Enter in a field before the last step means Next, never Create. */}
+      <form onSubmit={step < STEPS.length - 1 ? (e) => { e.preventDefault(); goNext() } : handleSubmit(onSubmit)}>
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-5 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
               <current.icon size={16} />
             </div>
-            <h2 className="text-[16px] font-bold text-slate-900">{current.label}</h2>
+            <h2 className="text-base font-bold text-slate-900">{current.label}</h2>
           </div>
 
-          {mutation.isError && (
-            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[14px] text-rose-600">
-              {mutation.error?.response?.data?.message ?? 'Something went wrong.'}
-              {mutation.error?.response?.data?.errors && (
-                <ul className="mt-1 list-disc list-inside">
-                  {Object.values(mutation.error.response.data.errors).flat().map((e, i) => <li key={i}>{e}</li>)}
-                </ul>
-              )}
-            </div>
-          )}
+          <ErrorBanner error={mutation.error} className="mb-4" />
 
           {/* Step 1 — Basic Details */}
           {step === 0 && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="First Name" error={errors.first_name} required>
-                <input {...register('first_name')} className={inputCls(errors.first_name)} />
+              <Field label="First Name" error={errors.first_name?.message} required>
+                <Input {...register('first_name')} className={errCls(errors.first_name)} />
               </Field>
-              <Field label="Last Name" error={errors.last_name}>
-                <input {...register('last_name')} className={inputCls(errors.last_name)} />
+              <Field label="Last Name" error={errors.last_name?.message}>
+                <Input {...register('last_name')} className={errCls(errors.last_name)} />
               </Field>
-              <Field label="Work Email" error={errors.email} required className="sm:col-span-2">
-                <input type="email" {...register('email')} className={inputCls(errors.email)} placeholder="name@company.com" />
+              <Field label="Work Email" error={errors.email?.message} required className="sm:col-span-2">
+                <Input type="email" {...register('email')} className={errCls(errors.email)} placeholder="name@company.com" />
               </Field>
-              <Field label="Employee Code" error={errors.employee_code} required={!autoCode}>
-                <input {...register('employee_code')} className={inputCls(errors.employee_code)}
+              <Field label="Employee Code" error={errors.employee_code?.message} required={!autoCode}
+                hint={autoCode ? 'Leave blank to use the next code, or type one to override.' : undefined}>
+                <Input {...register('employee_code')} className={errCls(errors.employee_code)}
                   placeholder={autoCode ? `Automatic — ${codeSettings.next}` : 'e.g. EMP010'} />
-                {autoCode && <p className="mt-1 text-[12px] text-slate-500">Leave blank to use the next code, or type one to override.</p>}
               </Field>
-              <Field label="Date of Joining" error={errors.date_of_joining} required>
-                <input type="date" {...register('date_of_joining')} className={inputCls(errors.date_of_joining)} />
+              <Field label="Date of Joining" error={errors.date_of_joining?.message} required>
+                <Input type="date" {...register('date_of_joining')} className={errCls(errors.date_of_joining)} />
               </Field>
-              <Field label="Branch" error={errors.branch_id} required>
-                <Select {...register('branch_id')} className={inputCls(errors.branch_id)}>
-                  <option value="">Select branch</option>
-                  {(branchesData?.data ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </Select>
+              <Field label="Branch" error={errors.branch_id?.message} required>
+                {branchList.length === 1 ? (
+                  <>
+                    <input type="hidden" {...register('branch_id')} />
+                    <div className={cn(fieldClass, 'flex h-9 items-center bg-slate-50 text-slate-700')}>{branchList[0].name}</div>
+                  </>
+                ) : (
+                  <Select {...register('branch_id')} className={errCls(errors.branch_id)}>
+                    <option value="">Select branch</option>
+                    {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </Select>
+                )}
               </Field>
-              <Field label="Employment Type" error={errors.employment_type} required>
-                <Select {...register('employment_type')} className={inputCls(errors.employment_type)}>
+              <Field label="Employment Type" error={errors.employment_type?.message} required>
+                <Select {...register('employment_type')} className={errCls(errors.employment_type)}>
                   <option value="full_time">Full Time</option>
                   <option value="part_time">Part Time</option>
                   <option value="contract">Contract</option>
@@ -357,22 +354,22 @@ export default function AddEmployeeWizard() {
           {/* Step 2 — Job Details */}
           {step === 1 && (
             <div className="space-y-4">
-              <p className="text-[14px] text-slate-400">All optional — you can fill these in later from the employee profile.</p>
+              <p className="text-sm text-slate-500">All optional — you can fill these in later from the employee profile.</p>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Department">
-                  <Select {...register('department_id')} className={inputCls()}>
+                  <Select {...register('department_id')} loading={loadingDepts}>
                     <option value="">Select department</option>
                     {(Array.isArray(deptsData) ? deptsData : []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </Select>
                 </Field>
                 <Field label="Designation">
-                  <Select {...register('designation_id')} className={inputCls()}>
+                  <Select {...register('designation_id')} loading={loadingDesigs}>
                     <option value="">Select designation</option>
                     {(Array.isArray(desigData) ? desigData : []).map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
                   </Select>
                 </Field>
                 <Field label="Reporting Manager">
-                  <Select {...register('reporting_manager_id')} className={inputCls()}>
+                  <Select {...register('reporting_manager_id')} loading={loadingManagers}>
                     <option value="">None</option>
                     {(Array.isArray(managersData) ? managersData : []).map((m) => (
                       <option key={m.id} value={m.id}>{m.first_name} {m.last_name} ({m.employee_code})</option>
@@ -380,21 +377,21 @@ export default function AddEmployeeWizard() {
                   </Select>
                 </Field>
                 <Field label="Shift">
-                  <Select {...register('shift_id')} className={inputCls()}>
+                  <Select {...register('shift_id')} loading={loadingShifts}>
                     <option value="">No shift assigned</option>
                     {(Array.isArray(shiftsData) ? shiftsData : []).map((s) => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.start_time?.slice(0, 5)}–{s.end_time?.slice(0, 5)})</option>
+                      <option key={s.id} value={s.id}>{s.name} ({clock12(s.start_time)} – {clock12(s.end_time)})</option>
                     ))}
                   </Select>
                 </Field>
                 <Field label="Work Location">
-                  <Select {...register('work_location_id')} className={inputCls()}>
+                  <Select {...register('work_location_id')}>
                     <option value="">{workLocations.length ? 'Not set' : 'Add locations under Organisation → Work Locations'}</option>
                     {workLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                   </Select>
                 </Field>
                 <Field label="Geo-fencing">
-                  <Select {...register('geofence_mode')} className={inputCls()}>
+                  <Select {...register('geofence_mode')}>
                     <option value="branch">On — punch only at branch sites</option>
                     <option value="anywhere">Off — can punch anywhere (sales, travelling)</option>
                   </Select>
@@ -406,16 +403,16 @@ export default function AddEmployeeWizard() {
           {/* Step 3 — Personal Info */}
           {step === 2 && (
             <div className="space-y-4">
-              <p className="text-[14px] text-slate-400">Optional — adding a date of birth also unlocks the "use DOB as password" option next.</p>
+              <p className="text-sm text-slate-500">Optional.</p>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Phone">
-                  <input type="tel" {...register('phone')} className={inputCls()} />
+                  <Input type="tel" {...register('phone')} />
                 </Field>
-                <Field label="Date of Birth" error={errors.date_of_birth}>
-                  <input type="date" {...register('date_of_birth')} className={inputCls(errors.date_of_birth)} />
+                <Field label="Date of Birth" error={errors.date_of_birth?.message}>
+                  <Input type="date" {...register('date_of_birth')} className={errCls(errors.date_of_birth)} />
                 </Field>
                 <Field label="Gender">
-                  <Select {...register('gender')} className={inputCls()}>
+                  <Select {...register('gender')}>
                     <option value="">Select</option>
                     <option value="male">Male</option>
                     <option value="female">Female</option>
@@ -423,7 +420,7 @@ export default function AddEmployeeWizard() {
                   </Select>
                 </Field>
                 <Field label="Marital Status">
-                  <Select {...register('marital_status')} className={inputCls()}>
+                  <Select {...register('marital_status')}>
                     <option value="">Select</option>
                     <option value="single">Single</option>
                     <option value="married">Married</option>
@@ -438,33 +435,22 @@ export default function AddEmployeeWizard() {
           {/* Step 4 — Account & Access */}
           {step === 3 && (
             <div className="space-y-5">
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5">
-                <div>
-                  <p className="text-[13.5px] font-semibold text-slate-800">Create a login for this employee</p>
-                  <p className="text-[13px] text-slate-400">Lets them sign in to view attendance, apply for leave, download payslips.</p>
-                </div>
-                <ToggleSwitch checked={values.create_login} onChange={(v) => setValue('create_login', v, { shouldValidate: true })} />
-              </label>
+              <div className="rounded-xl border border-slate-200 px-4 py-3.5">
+                <Toggle checked={values.create_login} onChange={(v) => setValue('create_login', v, { shouldValidate: true })}
+                  label="Create a login for this employee" description="Lets them sign in to view attendance, apply for leave, download payslips." />
+              </div>
 
               {values.create_login && (
                 <>
                   <div>
-                    <p className="mb-2 text-[14px] font-semibold text-slate-700">Password</p>
-                    <div className="grid gap-2.5 sm:grid-cols-3">
+                    <p className="mb-2 text-sm font-semibold text-slate-700">Password</p>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
                       <OptionCard
-                        icon={Sparkles}
+                        icon={Shuffle}
                         title="Auto-generate"
                         desc="Random secure password"
                         active={values.password_option === 'auto'}
                         onClick={() => setValue('password_option', 'auto', { shouldValidate: true })}
-                      />
-                      <OptionCard
-                        icon={Cake}
-                        title="Use date of birth"
-                        desc={values.date_of_birth ? 'DDMMYYYY format' : 'Add DOB in step 3 first'}
-                        active={values.password_option === 'dob'}
-                        disabled={!values.date_of_birth}
-                        onClick={() => setValue('password_option', 'dob', { shouldValidate: true })}
                       />
                       <OptionCard
                         icon={PencilLine}
@@ -475,20 +461,16 @@ export default function AddEmployeeWizard() {
                       />
                     </div>
                     {values.password_option === 'manual' && (
-                      <div className="mt-3">
-                        <input type="text" {...register('password')} className={inputCls(errors.password)}
-                          placeholder="Minimum 6 characters" />
-                        {errors.password && <p className="mt-1 text-xs text-rose-500">{errors.password.message}</p>}
-                      </div>
-                    )}
-                    {values.password_option === 'dob' && errors.date_of_birth && (
-                      <p className="mt-2 text-xs text-rose-500">{errors.date_of_birth.message}</p>
+                      <Field error={errors.password?.message} className="mt-3">
+                        <Input type="text" {...register('password')} className={errCls(errors.password)}
+                          placeholder="At least 8 characters, with a letter and a number" />
+                      </Field>
                     )}
                   </div>
 
                   {canAssignRole && (
                     <Field label="Role">
-                      <Select {...register('role')} className={inputCls()}>
+                      <Select {...register('role')}>
                         <option value="">Employee (default)</option>
                         {(rolesData ?? []).map((r) => (
                           <option key={r.name} value={r.name}>{r.label}</option>
@@ -497,16 +479,10 @@ export default function AddEmployeeWizard() {
                     </Field>
                   )}
 
-                  <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <Mail size={15} className="text-slate-400" />
-                      <div>
-                        <p className="text-[13.5px] font-semibold text-slate-800">Email credentials to the employee</p>
-                        <p className="text-[13px] text-slate-400">Sends the login email and password automatically.</p>
-                      </div>
-                    </div>
-                    <ToggleSwitch checked={values.send_welcome_email} onChange={(v) => setValue('send_welcome_email', v)} />
-                  </label>
+                  <div className="rounded-xl border border-slate-200 px-4 py-3.5">
+                    <Toggle checked={values.send_welcome_email} onChange={(v) => setValue('send_welcome_email', v)}
+                      label="Email credentials to the employee" description="Sends the login email and password automatically." />
+                  </div>
                 </>
               )}
             </div>
@@ -515,45 +491,16 @@ export default function AddEmployeeWizard() {
 
         {/* Navigation */}
         <div className="mt-5 flex justify-between">
-          <button type="button" onClick={step === 0 ? () => navigate(-1) : goBack}
-            className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 shadow-sm hover:bg-slate-50">
-            {step === 0 ? 'Cancel' : 'Back'}
-          </button>
+          <Button variant="secondary" onClick={step === 0 ? () => navigate(-1) : goBack}>{step === 0 ? 'Cancel' : 'Back'}</Button>
+          {/* Distinct keys: otherwise React reuses the Next <button> and flips it to type=submit mid-click, creating the employee at step 3. */}
           {step < STEPS.length - 1 ? (
-            <button type="button" onClick={goNext}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700">
-              Next <ArrowRight size={14} />
-            </button>
+            <Button key="next" onClick={goNext}>Next <ArrowRight size={16} aria-hidden="true" /></Button>
           ) : (
-            <button type="submit" disabled={mutation.isPending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60">
-              <PartyPopper size={14} /> {mutation.isPending ? 'Creating…' : 'Create Employee'}
-            </button>
+            <Button key="submit" type="submit" icon={Check} loading={mutation.isPending}>{mutation.isPending ? 'Creating…' : 'Create employee'}</Button>
           )}
         </div>
       </form>
     </div>
-  )
-}
-
-function Field({ label, required, error, children, className }) {
-  return (
-    <div className={className}>
-      <label className="mb-1 block text-[14px] font-medium text-slate-700">
-        {label}{required && <span className="ml-0.5 text-rose-500">*</span>}
-      </label>
-      {children}
-      {error && <p className="mt-1 text-xs text-rose-500">{error.message}</p>}
-    </div>
-  )
-}
-
-function ToggleSwitch({ checked, onChange }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)}
-      className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', checked ? 'bg-blue-600' : 'bg-slate-200')}>
-      <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-5' : 'translate-x-0.5')} />
-    </button>
   )
 }
 
@@ -562,11 +509,11 @@ function OptionCard({ icon: Icon, title, desc, active, disabled, onClick }) {
     <button type="button" onClick={onClick} disabled={disabled}
       className={cn(
         'rounded-xl border-2 p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50',
-        active ? 'border-blue-500 bg-blue-50/60' : 'border-slate-200 hover:border-slate-300'
+        active ? 'border-primary bg-primary-soft' : 'border-slate-200 hover:border-slate-300'
       )}>
-      <Icon size={16} className={active ? 'text-blue-600' : 'text-slate-400'} />
-      <p className="mt-1.5 text-[14px] font-semibold text-slate-800">{title}</p>
-      <p className="text-[12px] leading-snug text-slate-400">{desc}</p>
+      <Icon size={16} className={active ? 'text-primary' : 'text-slate-400'} />
+      <p className="mt-1.5 text-sm font-semibold text-slate-800">{title}</p>
+      <p className="text-xs leading-snug text-slate-500">{desc}</p>
     </button>
   )
 }

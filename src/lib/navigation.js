@@ -1,6 +1,8 @@
 import {
-  LayoutDashboard, Users, Clock, CalendarDays, IndianRupee, Award, Building, Settings, Sparkles, ShieldCheck,
-  Globe2, Inbox, CreditCard, Layers, Wallet, CalendarClock, Megaphone, LifeBuoy, Settings2,
+  LayoutDashboard, Users, Clock, CalendarDays, IndianRupee, Award, Building, Building2, ShieldCheck,
+  Globe2, Inbox, Layers, Wallet, CalendarClock, Megaphone, Settings2, BarChart3, LayoutGrid, Landmark,
+  LayoutTemplate, Network, Briefcase, MapPin, Crosshair, Tablet, Fingerprint, GitBranch, KeyRound, History,
+  BellRing, Mail,
 } from 'lucide-react'
 
 /*
@@ -8,16 +10,19 @@ import {
  * can jump to. Driven by permissions (what the user may do) and plan
  * features (what the organisation has bought) -- the same rules the API
  * enforces. `perms` lists alternatives (any one grants access).
+ *
+ * Single-client mode (Grand Motors): Helpdesk, AI Insights, Shift Swaps, Tax
+ * Declarations and Plan & Billing are left out of the menu. Their pages and
+ * routes still exist; add the entries back to show them again.
  */
 export const SECTIONS = [
   {
     label: null,
     items: [
       { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-      { to: '/approvals', icon: Inbox, label: 'Approvals', perms: ['leaves.approve'], badge: 'approvals' },
+      { to: '/dashboard/owner', icon: Layers, label: 'Owner Dashboard', perms: ['dashboard.owner'] },
+      { to: '/approvals', icon: Inbox, label: 'Approvals', perms: ['leaves.approve', 'exits.approve'], badge: 'approvals' },
       { to: '/announcements', icon: Megaphone, label: 'Announcements' },
-      { to: '/helpdesk', icon: LifeBuoy, label: 'Helpdesk', exact: false },
-      { to: '/insights', icon: Sparkles, label: 'AI Insights', perms: ['insights.view'], feature: 'insights' },
     ],
   },
   {
@@ -25,13 +30,10 @@ export const SECTIONS = [
     items: [
       { to: '/employees', icon: Users, label: 'Employees' },
       {
-        label: 'Organisation', icon: Building, group: true, prefix: ['/departments', '/designations', '/work-locations', '/settings/branches'],
-        perms: ['departments.manage', 'settings.manage'],
+        label: 'Analytics', icon: BarChart3, group: true, prefix: ['/analytics'],
         children: [
-          { to: '/settings/branches', label: 'Branches', perms: ['settings.manage'] },
-          { to: '/departments', label: 'Departments', perms: ['departments.manage'] },
-          { to: '/designations', label: 'Designations', perms: ['departments.manage'] },
-          { to: '/work-locations', label: 'Work Locations', perms: ['departments.manage'] },
+          { to: '/analytics/attendance', label: 'Attendance Analysis', perms: ['attendance.view', 'attendance.manage', 'reports.view'] },
+          { to: '/analytics/employees', label: 'Employee Analysis', perms: ['employees.view', 'reports.view'] },
         ],
       },
     ],
@@ -46,22 +48,10 @@ export const SECTIONS = [
           { to: '/attendance/manage', label: 'Team Attendance', perms: ['attendance.view', 'attendance.manage'] },
           { to: '/attendance/reports', label: 'Reports', perms: ['attendance.view'] },
           { to: '/attendance/coverage', label: 'Team Coverage', perms: ['attendance.view', 'attendance.manage'] },
-          { to: '/attendance/regularizations', label: 'Regularization' },
+          { to: '/attendance/regularizations', label: 'Punch Correction' },
           { to: '/overtime', label: 'Overtime' },
           { to: '/attendance/exceptions', label: 'Exceptions', perms: ['attendance.view'] },
           { to: '/attendance/punches', label: 'Punch Log', perms: ['attendance.view', 'attendance.manage'] },
-        ],
-      },
-      {
-        label: 'Shifts & Rules', icon: CalendarClock, group: true, prefix: ['/shifts', '/settings/shifts', '/settings/biometric', '/settings/geofence', '/settings/punch-devices'],
-        children: [
-          { to: '/shifts/roster', label: 'Shift Roster', perms: ['attendance.view', 'shifts.manage'], feature: 'shifts' },
-          { to: '/shifts/swaps', label: 'Shift Swaps', feature: 'shifts' },
-          { to: '/shifts/holidays', label: 'Holidays' },
-          { to: '/settings/shifts', label: 'Shifts', perms: ['shifts.manage'] },
-          { to: '/settings/geofence', label: 'Geo-fencing', perms: ['settings.manage'], feature: 'geofence' },
-          { to: '/settings/punch-devices', label: 'Shop Punch Devices', perms: ['settings.manage', 'attendance.manage'] },
-          { to: '/settings/biometric', label: 'Biometric Devices', perms: ['settings.manage'], feature: 'biometric' },
         ],
       },
       {
@@ -69,13 +59,19 @@ export const SECTIONS = [
         children: [
           { to: '/leaves', label: 'My Leave' },
           { to: '/leaves/balances', label: 'Leave Balances', perms: ['leaves.view', 'leaves.approve', 'leaves.manage'] },
-          { to: '/leaves/settings', label: 'Leave Settings', perms: ['leaves.manage'] },
+        ],
+      },
+      {
+        label: 'Shifts & Holidays', icon: CalendarClock, group: true, prefix: ['/shifts'],
+        children: [
+          { to: '/shifts/roster', label: 'Shift Roster', perms: ['attendance.view', 'shifts.manage'], feature: 'shifts' },
+          { to: '/shifts/holidays', label: 'Holidays' },
         ],
       },
     ],
   },
   {
-    label: 'Money',
+    label: 'Pay',
     items: [
       {
         label: 'Payroll', icon: IndianRupee, group: true, prefix: ['/payroll'], perms: ['payroll.view', 'payroll.manage'], feature: 'payroll',
@@ -84,51 +80,93 @@ export const SECTIONS = [
           { to: '/payroll/runs', label: 'Payroll Runs' },
           { to: '/payroll/groups', label: 'Payroll Groups', perms: ['payroll.manage'] },
           { to: '/payroll/payslips', label: 'Payslips' },
+          { to: '/payroll/incentives', label: 'Incentives', perms: ['payroll.manage'] },
           { to: '/payroll/loans', label: 'Loans & Advances' },
           { to: '/payroll/bonus-arrears', label: 'Bonus & Arrears', perms: ['payroll.manage'] },
-          { to: '/payroll/tax-declarations', label: 'Tax Declarations', perms: ['payroll.manage'] },
-          { to: '/payroll/tax-declaration', label: 'My Tax Declaration' },
           { to: '/payroll/compliance', label: 'Compliance', perms: ['payroll.view', 'payroll.manage', 'reports.view'], feature: 'statutory' },
-          { to: '/payroll/settings', label: 'Pay Settings', perms: ['payroll.manage'] },
         ],
       },
       {
-        label: 'My Pay', icon: Wallet, group: true, prefix: ['/payroll/payslips', '/payroll/loans', '/payroll/tax-declaration'], notPerms: ['payroll.view', 'payroll.manage'], feature: 'payroll',
+        label: 'My Pay', icon: Wallet, group: true, prefix: ['/payroll/payslips', '/payroll/loans'], notPerms: ['payroll.view', 'payroll.manage'], feature: 'payroll',
         children: [
           { to: '/payroll/payslips', label: 'My Payslips' },
-          { to: '/payroll/tax-declaration', label: 'Tax Declaration' },
           { to: '/payroll/loans', label: 'Salary Advance & Loans' },
         ],
       },
       { to: '/certificates', icon: Award, label: 'Letters & Certificates', feature: 'certificates' },
     ],
   },
+]
+
+/*
+ * Settings: every configuration page, shown in the settings area's own menu
+ * (SettingsLayout) instead of the main sidebar. The sidebar has one Settings
+ * link that opens the first page here the user may reach.
+ */
+export const SETTINGS_NAV = [
   {
-    label: 'Admin',
+    label: 'General',
     items: [
-      {
-        label: 'Settings', icon: Settings, group: true, prefix: ['/settings/notifications', '/settings/mail', '/settings/organisation', '/settings/quick-setup'],
-        perms: ['settings.manage', 'notifications.manage'],
-        children: [
-          { to: '/settings', label: 'All Settings', perms: ['settings.manage'] },
-          { to: '/settings/organisation', label: 'Organisation Profile', perms: ['settings.manage'] },
-          { to: '/settings/notifications', label: 'Notifications', perms: ['notifications.manage'] },
-          { to: '/settings/mail', label: 'Mail Server', perms: ['notifications.manage'] },
-        ],
-      },
-      {
-        label: 'Access & Security', icon: ShieldCheck, group: true, prefix: ['/settings/users', '/settings/roles', '/settings/audit'],
-        perms: ['users.manage', 'roles.manage', 'audit.view'],
-        children: [
-          { to: '/settings/users', label: 'Users & Access', perms: ['users.manage'] },
-          { to: '/settings/roles', label: 'Roles & Permissions', perms: ['roles.manage'] },
-          { to: '/settings/audit', label: 'Audit Trail', perms: ['audit.view'], feature: 'audit_log' },
-        ],
-      },
-      { to: '/settings/billing', icon: CreditCard, label: 'Plan & Billing', perms: ['billing.manage'] },
+      { to: '/settings', label: 'Overview', icon: LayoutGrid, perms: ['settings.manage'] },
+      { to: '/settings/organisation', label: 'Organisation profile', icon: Landmark, perms: ['settings.manage'] },
+      { to: '/settings/quick-setup', label: 'Industry templates', icon: LayoutTemplate, perms: ['settings.manage'] },
+    ],
+  },
+  {
+    label: 'Organisation',
+    items: [
+      { to: '/settings/branches', label: 'Branches', icon: Building2, perms: ['settings.manage'] },
+      { to: '/settings/businesses', label: 'Businesses', icon: Building, perms: ['settings.manage'] },
+      { to: '/departments', label: 'Departments', icon: Network, perms: ['departments.manage'] },
+      { to: '/designations', label: 'Designations', icon: Briefcase, perms: ['departments.manage'] },
+      { to: '/work-locations', label: 'Work locations', icon: MapPin, perms: ['departments.manage'] },
+    ],
+  },
+  {
+    label: 'Time & attendance',
+    items: [
+      { to: '/settings/shifts', label: 'Shifts', icon: Clock, perms: ['shifts.manage'] },
+      { to: '/settings/geofence', label: 'Geo-fencing', icon: Crosshair, perms: ['settings.manage'], feature: 'geofence' },
+      { to: '/settings/punch-devices', label: 'Shop punch devices', icon: Tablet, perms: ['settings.manage', 'attendance.manage'] },
+      { to: '/settings/biometric', label: 'Biometric devices', icon: Fingerprint, perms: ['settings.manage'], feature: 'biometric' },
+    ],
+  },
+  {
+    label: 'Leave & pay',
+    items: [
+      { to: '/leaves/settings', label: 'Leave policies', icon: CalendarDays, perms: ['leaves.manage'] },
+      { to: '/settings/approvals', label: 'Approval hierarchy', icon: GitBranch, perms: ['settings.manage', 'leaves.manage'] },
+      { to: '/payroll/settings', label: 'Pay settings', icon: Wallet, perms: ['payroll.manage'], feature: 'payroll' },
+    ],
+  },
+  {
+    label: 'Access & security',
+    items: [
+      { to: '/settings/users', label: 'Users & access', icon: ShieldCheck, perms: ['users.manage'] },
+      { to: '/settings/roles', label: 'Roles & permissions', icon: KeyRound, perms: ['roles.manage'] },
+      { to: '/settings/audit', label: 'Audit trail', icon: History, perms: ['audit.view'], feature: 'audit_log' },
+    ],
+  },
+  {
+    label: 'Communication',
+    items: [
+      { to: '/settings/notifications', label: 'Notifications', icon: BellRing, perms: ['notifications.manage'] },
+      { to: '/settings/mail', label: 'Mail server', icon: Mail, perms: ['notifications.manage'] },
     ],
   },
 ]
+
+const SETTINGS_PATHS = SETTINGS_NAV.flatMap((s) => s.items.map((i) => i.to))
+
+/** Whether this path is one of the settings pages (so the sidebar marks Settings, not the module). */
+export const isSettingsPath = (pathname) => SETTINGS_PATHS.includes(pathname)
+
+/** The settings pages this user can open, grouped, empty groups dropped. */
+export function settingsNavFor(ctx) {
+  return SETTINGS_NAV
+    .map((s) => ({ ...s, items: s.items.filter((i) => isAllowed(i, ctx)) }))
+    .filter((s) => s.items.length > 0)
+}
 
 export const PLATFORM_SECTION = {
   label: 'Platform',

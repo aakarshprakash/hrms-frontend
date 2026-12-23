@@ -9,7 +9,7 @@ import { money, monthLabel, MONTHS } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import ScopeChip from '@/components/payroll/ScopeChip'
-import { PageHeader, Card, Button, IconButton, Modal, Field, Select, Toggle, StatusPill, EmptyState, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, Button, IconButton, Modal, Field, Select, Toggle, StatusPill, EmptyState, ErrorBanner, QueryError } from '@/components/ui/kit'
 import { cn } from '@/lib/utils'
 
 /** What a run is waiting for, in a few words. */
@@ -35,7 +35,7 @@ export default function PayrollRunPage() {
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState(null)
 
-  const { data: runs = [], isLoading, error } = useQuery({
+  const { data: runs = [], isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['payroll-runs', year],
     queryFn: () => payrollApi.listRuns({ year }).then((r) => r.data?.data ?? []),
   })
@@ -77,9 +77,9 @@ export default function PayrollRunPage() {
           {canManage && <Button icon={CalendarPlus} onClick={() => setCreating(true)}>New payroll</Button>}
         </>} />
 
-      <ErrorBanner error={error} className="mb-4" />
-
-      {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : months.length === 0 ? (
+      {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : error ? (
+        <Card><QueryError title="Couldn’t load payroll runs" onRetry={refetch} retrying={isFetching} error={error} /></Card>
+      ) : months.length === 0 ? (
         <Card><EmptyState icon={Wallet} title={`No payroll runs in ${year}`} description="Open a month to start preparing salaries."
           action={canManage && <Button icon={CalendarPlus} onClick={() => setCreating(true)}>New payroll</Button>} /></Card>
       ) : (
@@ -93,7 +93,7 @@ export default function PayrollRunPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
                   <div className="flex items-center gap-3">
                     <div className="flex h-11 w-11 flex-col items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
-                      <span className="text-[11px] font-bold uppercase leading-none">{MONTHS[group.month - 1].slice(0, 3)}</span>
+                      <span className="text-2xs font-bold uppercase leading-none">{MONTHS[group.month - 1].slice(0, 3)}</span>
                       <span className="text-sm font-bold leading-tight">{group.year}</span>
                     </div>
                     <div>
@@ -123,7 +123,7 @@ export default function PayrollRunPage() {
                               <p className="truncate text-sm font-medium text-slate-800">{run.branch?.name ?? `Branch #${run.branch_id}`}</p>
                               <ScopeChip run={run} />
                             </div>
-                            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-400">
+                            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
                               {run.payslips_count > 0 && <span>{run.payslips_count} payslip{run.payslips_count === 1 ? '' : 's'} ·</span>}
                               <span className={cn('font-medium', step.tone)}>{run.is_stuck && <AlertTriangle size={11} className="mr-0.5 inline" />}{step.text}</span>
                             </p>
@@ -159,8 +159,10 @@ export default function PayrollRunPage() {
 function NewRunModal({ onClose, onCreated }) {
   const qc = useQueryClient()
   const now = new Date()
-  const [month, setMonth] = useState(now.getMonth() + 1)
-  const [year, setYear] = useState(now.getFullYear())
+  // Salary is processed after the month ends, so default to last month.
+  const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+  const [month, setMonth] = useState(lastMonth.getMonth() + 1)
+  const [year, setYear] = useState(lastMonth.getFullYear())
   const [allBranches, setAllBranches] = useState(true)
   const [branchId, setBranchId] = useState('')
   // all | ungrouped | g{id}
@@ -233,7 +235,7 @@ function NewRunModal({ onClose, onCreated }) {
           </Field>
         )}
         {effectiveBranch && groups.length === 0 && groupsData && (
-          <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-500">
+          <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
             <Users size={14} className="mt-0.5 shrink-0" />
             <span>Pays everyone in the branch. To pay office staff and workers separately, <Link to="/payroll/groups" className="font-medium text-blue-700 hover:underline">set up payroll groups</Link>.</span>
           </p>

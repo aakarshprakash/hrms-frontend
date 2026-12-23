@@ -11,9 +11,9 @@ import { useRole } from '@/hooks/useRole'
 import { departmentApi, designationApi, branchApi, workLocationApi } from '@/lib/api/departments'
 import { shiftApi } from '@/lib/api/shifts'
 import { Spinner } from '@/components/ui/Spinner'
-import { cn } from '@/lib/utils'
 import AddEmployeeWizard from './AddEmployeeWizard'
-import { Select } from '@/components/ui/kit'
+import { Select, Button, IconButton, Card, CardHeader, Field, Input, Textarea, ErrorBanner, Avatar } from '@/components/ui/kit'
+import { todayISO, clock12 } from '@/lib/format'
 
 const optional = (s) => s.optional().or(z.literal(''))
 
@@ -80,29 +80,12 @@ const schema = z.object({
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-const SECTION_COLORS = {
-  blue: 'bg-blue-50 text-blue-600',
-  emerald: 'bg-emerald-50 text-emerald-600',
-  indigo: 'bg-indigo-50 text-indigo-600',
-  purple: 'bg-purple-50 text-purple-600',
-  rose: 'bg-rose-50 text-rose-600',
-  amber: 'bg-amber-50 text-amber-600',
-}
-
-function Section({ id, icon: Icon, title, subtitle, color = 'blue', children }) {
+function Section({ id, icon, title, subtitle, children }) {
   return (
-    <div id={id} className="scroll-mt-24 rounded-xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
-      <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-        <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', SECTION_COLORS[color])}>
-          <Icon size={16} />
-        </div>
-        <div>
-          <h2 className="text-[15px] font-bold text-slate-900">{title}</h2>
-          {subtitle && <p className="text-[13px] text-slate-400">{subtitle}</p>}
-        </div>
-      </div>
+    <Card id={id} padded={false} className="scroll-mt-24 overflow-hidden">
+      <CardHeader icon={icon} title={title} subtitle={subtitle} />
       <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
-    </div>
+    </Card>
   )
 }
 
@@ -128,7 +111,7 @@ function EditEmployeeForm({ id }) {
 
   const { data: branchesData } = useQuery({
     queryKey: ['branches'],
-    queryFn: () => branchApi.list().then((r) => r.data),
+    queryFn: () => branchApi.list().then((r) => r.data?.data ?? []),
   })
 
   const {
@@ -142,21 +125,23 @@ function EditEmployeeForm({ id }) {
   const selectedBranch = watch('branch_id')
   const selectedDept = watch('department_id')
 
-  const { data: deptsData } = useQuery({
-    queryKey: ['departments', selectedBranch],
+  const { data: deptsData, isLoading: loadingDepts } = useQuery({
+    queryKey: ['departments', String(selectedBranch ?? '')],
     queryFn: () => departmentApi.list({ branch_id: selectedBranch }).then((r) => r.data?.data ?? r.data ?? []),
     enabled: !!selectedBranch,
   })
 
-  const { data: desigData } = useQuery({
-    queryKey: ['designations', selectedDept, selectedBranch],
-    queryFn: () => designationApi.list({ department_id: selectedDept || undefined, branch_id: selectedBranch }).then((r) => r.data?.data ?? r.data ?? []),
+  // The branch list is fetched once and narrowed by department here, so changing department is instant.
+  const { data: branchDesigs, isLoading: loadingDesigs } = useQuery({
+    queryKey: ['designations', String(selectedBranch ?? '')],
+    queryFn: () => designationApi.list({ branch_id: selectedBranch }).then((r) => r.data?.data ?? []),
     enabled: !!selectedBranch,
   })
+  const desigData = (branchDesigs ?? []).filter((d) => !selectedDept || String(d.department_id) === String(selectedDept))
 
-  const { data: managersData } = useQuery({
-    queryKey: ['employees', 'managers', selectedBranch],
-    queryFn: () => employeeApi.list({ branch_id: selectedBranch, status: 'active' }).then((r) => r.data?.data ?? []),
+  const { data: managersData, isLoading: loadingManagers } = useQuery({
+    queryKey: ['employees', 'managers', String(selectedBranch ?? '')],
+    queryFn: () => employeeApi.list({ branch_id: selectedBranch, status: 'active', per_page: 200, fields: 'lite' }).then((r) => r.data?.data ?? []),
     enabled: !!selectedBranch,
   })
 
@@ -165,7 +150,7 @@ function EditEmployeeForm({ id }) {
     queryFn: () => workLocationApi.list({ active: 1 }).then((r) => r.data.data),
   })
   const { data: shiftsData } = useQuery({
-    queryKey: ['shifts', selectedBranch],
+    queryKey: ['shifts', String(selectedBranch ?? '')],
     queryFn: () => shiftApi.list({ branch_id: selectedBranch }).then((r) => r.data?.data ?? r.data ?? []),
     enabled: !!selectedBranch,
   })
@@ -277,7 +262,7 @@ function EditEmployeeForm({ id }) {
     await mutation.mutateAsync(payload)
 
     if (shift_id && Number(shift_id) !== currentShift?.shift_id) {
-      await shiftApi.assign(shift_id, { employee_id: id, effective_from: new Date().toISOString().slice(0, 10) })
+      await shiftApi.assign(shift_id, { employee_id: id, effective_from: todayISO() })
       qc.invalidateQueries({ queryKey: ['employee-shift', id] })
     }
   }
@@ -286,39 +271,26 @@ function EditEmployeeForm({ id }) {
     return <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div>
   }
 
-  const fieldCls = (name) => cn(
-    'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[14px] shadow-xs text-slate-900 placeholder:text-slate-400 outline-none transition-all focus:border-blue-500 focus:ring-3 focus:ring-blue-500/15',
-    errors[name] && 'border-rose-400 ring-3 ring-rose-500/15'
-  )
+  // Kit inputs carry the base styling; this only adds the error ring.
+  const errCls = (name) => errors[name] && 'border-rose-400 ring-3 ring-rose-500/15'
 
   const input = (name, opts = {}) => (
-    <input type={opts.type ?? 'text'} placeholder={opts.placeholder} {...register(name)} className={fieldCls(name)} />
+    <Input type={opts.type ?? 'text'} placeholder={opts.placeholder} {...register(name)} className={errCls(name)} />
   )
 
-  const select = (name, options) => (
-    <Select {...register(name)} className={fieldCls(name)}>
+  const select = (name, options, loading) => (
+    <Select {...register(name)} className={errCls(name)} loading={loading}>
       {options.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
     </Select>
   )
 
-  const Field = ({ label, name, required, children, className }) => (
-    <div className={className}>
-      <label className="mb-1 block text-[14px] font-medium text-slate-700">
-        {label}{required && <span className="ml-0.5 text-rose-500">*</span>}
-      </label>
-      {children}
-      {errors[name] && <p className="mt-1 text-xs text-rose-500">{errors[name].message}</p>}
-    </div>
-  )
-
-  const initials = `${existing?.first_name?.[0] ?? ''}${existing?.last_name?.[0] ?? ''}`.toUpperCase()
   const NAV_SECTIONS = [
-    { id: 'sec-personal', icon: User, label: 'Personal Details', color: 'blue' },
-    { id: 'sec-address', icon: MapPin, label: 'Address', color: 'emerald' },
-    { id: 'sec-employment', icon: Briefcase, label: 'Employment', color: 'indigo' },
-    { id: 'sec-bank', icon: Landmark, label: 'Bank & Payment', color: 'purple' },
-    { id: 'sec-statutory', icon: ShieldCheck, label: 'Statutory & Payroll', color: 'amber' },
-    { id: 'sec-emergency', icon: PhoneCall, label: 'Emergency Contact', color: 'rose' },
+    { id: 'sec-personal', icon: User, label: 'Personal Details' },
+    { id: 'sec-address', icon: MapPin, label: 'Address' },
+    { id: 'sec-employment', icon: Briefcase, label: 'Employment' },
+    { id: 'sec-bank', icon: Landmark, label: 'Bank & Payment' },
+    { id: 'sec-statutory', icon: ShieldCheck, label: 'Statutory & Payroll' },
+    { id: 'sec-emergency', icon: PhoneCall, label: 'Emergency Contact' },
   ]
 
   function jumpTo(sectionId) {
@@ -329,54 +301,35 @@ function EditEmployeeForm({ id }) {
     <div className="mx-auto max-w-6xl">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate(-1)} className="rounded-xl p-1.5 text-slate-500 transition-colors hover:bg-slate-100">
-            <ArrowLeft size={18} />
-          </button>
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
+          <IconButton icon={ArrowLeft} label="Back" onClick={() => navigate(-1)} />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-soft text-primary">
             <Pencil size={18} />
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900">Edit Employee</h1>
-            <p className="text-[14px] text-slate-500">
+            <p className="text-sm text-slate-500">
               Updating {existing?.first_name} {existing?.last_name}'s profile
             </p>
           </div>
         </div>
       </div>
 
-      {mutation.isError && (
-        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600">
-          {mutation.error?.response?.data?.message ?? 'Something went wrong.'}
-          {mutation.error?.response?.data?.errors && (
-            <ul className="mt-1 list-disc list-inside">
-              {Object.values(mutation.error.response.data.errors).flat().map((e, i) => (
-                <li key={i}>{e}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <ErrorBanner error={mutation.error} className="mb-4" />
 
       <div className="grid gap-6 lg:grid-cols-[240px_1fr] items-start">
         {/* Sticky profile + section nav */}
         <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-          <div className="rounded-xl border border-slate-200/80 bg-white p-5 text-center shadow-sm">
-            {existing?.avatar_url ? (
-              <img src={existing.avatar_url} alt="" className="mx-auto h-16 w-16 rounded-xl object-cover shadow-sm" />
-            ) : (
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-lg font-bold text-white shadow-sm">
-                {initials}
-              </div>
-            )}
-            <p className="mt-3 text-[15px] font-bold text-slate-900">{existing?.first_name} {existing?.last_name}</p>
-            <p className="font-mono text-[12px] text-slate-400">{existing?.employee_code}</p>
-          </div>
+          <Card className="text-center">
+            <Avatar name={`${existing?.first_name ?? ''} ${existing?.last_name ?? ''}`.trim()} src={existing?.avatar_url} size="xl" className="mx-auto" />
+            <p className="mt-3 text-sm font-bold text-slate-900">{existing?.first_name} {existing?.last_name}</p>
+            <p className="font-mono text-xs text-slate-500">{existing?.employee_code}</p>
+          </Card>
 
-          <nav className="hidden rounded-xl border border-slate-200/80 bg-white p-2 shadow-sm lg:block">
+          <nav className="hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm lg:block">
             {NAV_SECTIONS.map((s) => (
               <button key={s.id} type="button" onClick={() => jumpTo(s.id)}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900">
-                <div className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-lg', SECTION_COLORS[s.color])}>
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900">
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-500 ring-1 ring-slate-200/70">
                   <s.icon size={12} />
                 </div>
                 {s.label}
@@ -386,152 +339,145 @@ function EditEmployeeForm({ id }) {
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 min-w-0">
-        <Section id="sec-personal" color="blue" icon={User} title="Personal Details" subtitle="Identity and personal information">
-          <Field label="First Name" name="first_name" required>{input('first_name')}</Field>
-          <Field label="Last Name" name="last_name">{input('last_name')}</Field>
-          <Field label="Work Email" name="email" required>{input('email', { type: 'email' })}</Field>
-          <Field label="Personal Email" name="personal_email">{input('personal_email', { type: 'email' })}</Field>
-          <Field label="Phone" name="phone">{input('phone', { type: 'tel' })}</Field>
-          <Field label="Date of Birth" name="date_of_birth">{input('date_of_birth', { type: 'date' })}</Field>
-          <Field label="Gender" name="gender">
+        <Section id="sec-personal" icon={User} title="Personal Details" subtitle="Identity and personal information">
+          <Field label="First Name" error={errors.first_name?.message} required>{input('first_name')}</Field>
+          <Field label="Last Name" error={errors.last_name?.message}>{input('last_name')}</Field>
+          <Field label="Work Email" error={errors.email?.message} required>{input('email', { type: 'email' })}</Field>
+          <Field label="Personal Email" error={errors.personal_email?.message}>{input('personal_email', { type: 'email' })}</Field>
+          <Field label="Phone" error={errors.phone?.message}>{input('phone', { type: 'tel' })}</Field>
+          <Field label="Date of Birth" error={errors.date_of_birth?.message}>{input('date_of_birth', { type: 'date' })}</Field>
+          <Field label="Gender" error={errors.gender?.message}>
             {select('gender', [['', 'Select'], ['male', 'Male'], ['female', 'Female'], ['other', 'Other']])}
           </Field>
-          <Field label="Marital Status" name="marital_status">
+          <Field label="Marital Status" error={errors.marital_status?.message}>
             {select('marital_status', [['', 'Select'], ['single', 'Single'], ['married', 'Married'], ['divorced', 'Divorced'], ['widowed', 'Widowed']])}
           </Field>
-          <Field label="Blood Group" name="blood_group">
+          <Field label="Blood Group" error={errors.blood_group?.message}>
             {select('blood_group', [['', 'Select'], ['A+', 'A+'], ['A-', 'A-'], ['B+', 'B+'], ['B-', 'B-'], ['AB+', 'AB+'], ['AB-', 'AB-'], ['O+', 'O+'], ['O-', 'O-']])}
           </Field>
-          <Field label="Nationality" name="nationality">{input('nationality')}</Field>
-          <Field label="Aadhaar / National ID" name="national_id">{input('national_id')}</Field>
-          <Field label="PAN / Tax ID" name="tax_id">{input('tax_id', { placeholder: 'ABCDE1234F' })}</Field>
+          <Field label="Nationality" error={errors.nationality?.message}>{input('nationality')}</Field>
+          <Field label="Aadhaar / National ID" error={errors.national_id?.message}>{input('national_id')}</Field>
+          <Field label="PAN / Tax ID" error={errors.tax_id?.message}>{input('tax_id', { placeholder: 'ABCDE1234F' })}</Field>
         </Section>
 
-        <Section id="sec-address" color="emerald" icon={MapPin} title="Address" subtitle="Current residential address">
-          <Field label="Address Line 1" name="address_line1" className="sm:col-span-2">{input('address_line1')}</Field>
-          <Field label="Address Line 2" name="address_line2">{input('address_line2')}</Field>
-          <Field label="City" name="city">{input('city')}</Field>
-          <Field label="State" name="state">{input('state')}</Field>
-          <Field label="Country" name="country">{input('country')}</Field>
-          <Field label="Postal Code" name="postal_code">{input('postal_code')}</Field>
+        <Section id="sec-address" icon={MapPin} title="Address" subtitle="Current residential address">
+          <Field label="Address Line 1" error={errors.address_line1?.message} className="sm:col-span-2">{input('address_line1')}</Field>
+          <Field label="Address Line 2" error={errors.address_line2?.message}>{input('address_line2')}</Field>
+          <Field label="City" error={errors.city?.message}>{input('city')}</Field>
+          <Field label="State" error={errors.state?.message}>{input('state')}</Field>
+          <Field label="Country" error={errors.country?.message}>{input('country')}</Field>
+          <Field label="Postal Code" error={errors.postal_code?.message}>{input('postal_code')}</Field>
         </Section>
 
-        <Section id="sec-employment" color="indigo" icon={Briefcase} title="Employment" subtitle="Job, organisation and reporting line">
-          <Field label="Employee Code" name="employee_code" required>{input('employee_code')}</Field>
-          <Field label="Biometric Device Code" name="biometric_emp_code">
+        <Section id="sec-employment" icon={Briefcase} title="Employment" subtitle="Job, organisation and reporting line">
+          <Field label="Employee Code" error={errors.employee_code?.message} required>{input('employee_code')}</Field>
+          <Field label="Biometric Device Code" error={errors.biometric_emp_code?.message}>
             {input('biometric_emp_code', { placeholder: 'ID on the biometric device, e.g. 22' })}
           </Field>
-          <Field label="Date of Joining" name="date_of_joining" required>{input('date_of_joining', { type: 'date' })}</Field>
-          <Field label="Employment Type" name="employment_type" required>
+          <Field label="Date of Joining" error={errors.date_of_joining?.message} required>{input('date_of_joining', { type: 'date' })}</Field>
+          <Field label="Employment Type" error={errors.employment_type?.message} required>
             {select('employment_type', [['full_time', 'Full Time'], ['part_time', 'Part Time'], ['contract', 'Contract'], ['intern', 'Intern']])}
           </Field>
-          <Field label="Branch" name="branch_id" required>
-            {select('branch_id', [['', 'Select branch'], ...(branchesData?.data ?? []).map((b) => [b.id, b.name])])}
+          <Field label="Branch" error={errors.branch_id?.message} required>
+            {select('branch_id', [['', 'Select branch'], ...(branchesData ?? []).map((b) => [b.id, b.name])])}
           </Field>
-          <Field label="Department" name="department_id">
-            {select('department_id', [['', 'Select department'], ...(Array.isArray(deptsData) ? deptsData : []).map((d) => [d.id, d.name])])}
+          <Field label="Department" error={errors.department_id?.message}>
+            {select('department_id', [['', 'Select department'], ...(Array.isArray(deptsData) ? deptsData : []).map((d) => [d.id, d.name])], loadingDepts)}
           </Field>
-          <Field label="Designation" name="designation_id">
-            {select('designation_id', [['', 'Select designation'], ...(Array.isArray(desigData) ? desigData : []).map((d) => [d.id, d.title])])}
+          <Field label="Designation" error={errors.designation_id?.message}>
+            {select('designation_id', [['', 'Select designation'], ...(Array.isArray(desigData) ? desigData : []).map((d) => [d.id, d.title])], loadingDesigs)}
           </Field>
-          <Field label="Shift" name="shift_id">
+          <Field label="Shift" error={errors.shift_id?.message}>
             {select('shift_id', [
               ['', 'No shift assigned'],
-              ...(Array.isArray(shiftsData) ? shiftsData : []).map((s) => [s.id, `${s.name} (${s.start_time?.slice(0, 5)}–${s.end_time?.slice(0, 5)})`]),
+              ...(Array.isArray(shiftsData) ? shiftsData : []).map((s) => [s.id, `${s.name} (${clock12(s.start_time)} – ${clock12(s.end_time)})`]),
             ])}
-            <p className="mt-1 text-[12px] text-slate-400">Used to detect late arrivals and half-days automatically.</p>
+            <p className="mt-1 text-xs text-slate-500">Used to detect late arrivals and half-days automatically.</p>
           </Field>
-          <Field label="Reporting Manager" name="reporting_manager_id">
+          <Field label="Reporting Manager" error={errors.reporting_manager_id?.message}>
             {select('reporting_manager_id', [
               ['', 'None'],
               ...(Array.isArray(managersData) ? managersData : [])
                 .filter((m) => String(m.id) !== String(id))
                 .map((m) => [m.id, `${m.first_name} ${m.last_name} (${m.employee_code})`]),
-            ])}
+            ], loadingManagers)}
           </Field>
-          <Field label="Probation End Date" name="probation_end_date">{input('probation_end_date', { type: 'date' })}</Field>
-          <Field label="Notice Period (days)" name="notice_period_days">{input('notice_period_days', { type: 'number' })}</Field>
-          <Field label="Work Location" name="work_location_id">
+          <Field label="Probation End Date" error={errors.probation_end_date?.message}>{input('probation_end_date', { type: 'date' })}</Field>
+          <Field label="Notice Period (days)" error={errors.notice_period_days?.message}>{input('notice_period_days', { type: 'number' })}</Field>
+          <Field label="Work Location" error={errors.work_location_id?.message}>
             {select('work_location_id', [['', workLocations.length ? 'Not set' : 'Add locations under Organisation → Work Locations'], ...workLocations.map((l) => [l.id, l.name])])}
           </Field>
-          <Field label="Status" name="status">
+          <Field label="Status" error={errors.status?.message}>
             {select('status', [['active', 'Active'], ['inactive', 'Inactive'], ['terminated', 'Terminated']])}
           </Field>
-          <Field label="Weekly off" name="weekly_off_mode" className="sm:col-span-2">
+          <Field label="Weekly off" error={errors.weekly_off_mode?.message} className="sm:col-span-2">
             {select('weekly_off_mode', [['branch', 'Same as branch'], ['custom', 'Personal weekly off (staggered)']])}
             {watch('weekly_off_mode') === 'custom' && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {WEEKDAYS.map((d, i) => (
-                  <label key={d} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50 has-[:checked]:text-blue-700">
+                  <label key={d} className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:checked]:text-primary">
                     <input type="checkbox" value={String(i)} {...register('weekly_off_days')} className="h-3 w-3" /> {d}
                   </label>
                 ))}
               </div>
             )}
           </Field>
-          <Field label="Geo-fencing" name="geofence_mode">
+          <Field label="Geo-fencing" error={errors.geofence_mode?.message}>
             {select('geofence_mode', [
               ['branch', 'On — punch only at branch sites'],
               ['anywhere', 'Off — can punch anywhere (sales, travelling)'],
               ...(watch('geofence_mode') === 'sites' ? [['sites', 'On — specific sites (set in Geo-fencing)']] : []),
             ])}
           </Field>
-          <Field label="Notes" name="notes" className="sm:col-span-2 lg:col-span-3">
-            <textarea rows={2} {...register('notes')} className={fieldCls('notes')}
+          <Field label="Notes" error={errors.notes?.message} className="sm:col-span-2 lg:col-span-3">
+            <Textarea rows={2} {...register('notes')} className={errCls('notes')}
               placeholder="Internal HR notes (not visible to the employee)" />
           </Field>
         </Section>
 
-        <Section id="sec-bank" color="purple" icon={Landmark} title="Bank & Payment" subtitle="Used for payroll disbursement">
-          <Field label="Payment Method" name="payment_method">
+        <Section id="sec-bank" icon={Landmark} title="Bank & Payment" subtitle="Used for payroll disbursement">
+          <Field label="Payment Method" error={errors.payment_method?.message}>
             {select('payment_method', [['', 'Select'], ['bank_transfer', 'Bank Transfer'], ['cash', 'Cash'], ['cheque', 'Cheque']])}
           </Field>
-          <Field label="Bank Name" name="bank_name">{input('bank_name')}</Field>
-          <Field label="Bank Branch" name="bank_branch">{input('bank_branch')}</Field>
-          <Field label="Account Number" name="bank_account_number">{input('bank_account_number')}</Field>
-          <Field label="IFSC / Routing Code" name="bank_ifsc_code">{input('bank_ifsc_code')}</Field>
+          <Field label="Bank Name" error={errors.bank_name?.message}>{input('bank_name')}</Field>
+          <Field label="Bank Branch" error={errors.bank_branch?.message}>{input('bank_branch')}</Field>
+          <Field label="Account Number" error={errors.bank_account_number?.message}>{input('bank_account_number')}</Field>
+          <Field label="IFSC / Routing Code" error={errors.bank_ifsc_code?.message}>{input('bank_ifsc_code')}</Field>
         </Section>
 
-        <Section id="sec-statutory" color="amber" icon={ShieldCheck} title="Statutory & Payroll" subtitle="PF, ESI, professional tax and income tax">
-          <Field label="UAN (PF)" name="uan">{input('uan', { placeholder: '12-digit UAN' })}</Field>
-          <Field label="PF member ID" name="pf_number">{input('pf_number')}</Field>
-          <Field label="ESI IP number" name="esi_number">{input('esi_number')}</Field>
-          <Field label="Income tax regime" name="tax_regime">
+        <Section id="sec-statutory" icon={ShieldCheck} title="Statutory & Payroll" subtitle="PF, ESI, professional tax and income tax">
+          <Field label="UAN (PF)" error={errors.uan?.message}>{input('uan', { placeholder: '12-digit UAN' })}</Field>
+          <Field label="PF member ID" error={errors.pf_number?.message}>{input('pf_number')}</Field>
+          <Field label="ESI IP number" error={errors.esi_number?.message}>{input('esi_number')}</Field>
+          <Field label="Income tax regime" error={errors.tax_regime?.message}>
             {select('tax_regime', [['new', 'New regime (default)'], ['old', 'Old regime']])}
           </Field>
           {canPayroll && (
-            <Field label="Payroll group" name="payroll_group_id">
+            <Field label="Payroll group" error={errors.payroll_group_id?.message}>
               {select('payroll_group_id', [['', payrollGroups.length ? 'Not in any group' : 'No groups in this branch'], ...payrollGroups.map((g) => [g.id, g.name])])}
-              <p className="mt-1 text-[12px] text-slate-400">Groups are paid in their own payroll runs. Set them up under Payroll → Payroll Groups.</p>
+              <p className="mt-1 text-xs text-slate-500">Groups are paid in their own payroll runs. Set them up under Payroll → Payroll Groups.</p>
             </Field>
           )}
           {watch('tax_regime') === 'old' && (
-            <Field label="Declared deductions / year (₹)" name="declared_deductions">
+            <Field label="Declared deductions / year (₹)" error={errors.declared_deductions?.message}>
               {input('declared_deductions', { type: 'number', placeholder: '80C, 80D, HRA exemption…' })}
             </Field>
           )}
           <div className="flex flex-col justify-end gap-2 pb-1 sm:col-span-2 lg:col-span-1">
-            <label className="flex items-center gap-2 text-[14px] text-slate-700"><input type="checkbox" {...register('pf_opted_out')} className="h-4 w-4 rounded" /> Not a PF member (opted out)</label>
-            <label className="flex items-center gap-2 text-[14px] text-slate-700"><input type="checkbox" {...register('pt_exempt')} className="h-4 w-4 rounded" /> Exempt from professional tax</label>
+            <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" {...register('pf_opted_out')} className="h-4 w-4 rounded" /> Not a PF member (opted out)</label>
+            <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" {...register('pt_exempt')} className="h-4 w-4 rounded" /> Exempt from professional tax</label>
           </div>
         </Section>
 
-        <Section id="sec-emergency" color="rose" icon={PhoneCall} title="Emergency Contact" subtitle="Who to reach in an emergency">
-          <Field label="Contact Name" name="emergency_contact_name">{input('emergency_contact_name')}</Field>
-          <Field label="Contact Phone" name="emergency_contact_phone">{input('emergency_contact_phone', { type: 'tel' })}</Field>
-          <Field label="Relationship" name="emergency_contact_relation">{input('emergency_contact_relation', { placeholder: 'e.g. Spouse, Parent' })}</Field>
+        <Section id="sec-emergency" icon={PhoneCall} title="Emergency Contact" subtitle="Who to reach in an emergency">
+          <Field label="Contact Name" error={errors.emergency_contact_name?.message}>{input('emergency_contact_name')}</Field>
+          <Field label="Contact Phone" error={errors.emergency_contact_phone?.message}>{input('emergency_contact_phone', { type: 'tel' })}</Field>
+          <Field label="Relationship" error={errors.emergency_contact_relation?.message}>{input('emergency_contact_relation', { placeholder: 'e.g. Spouse, Parent' })}</Field>
         </Section>
 
         <div className="sticky bottom-4 z-10 flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white/95 px-5 py-3.5 shadow-md shadow-slate-900/5 backdrop-blur">
-          <button type="submit" disabled={isSubmitting}
-            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2 hover:bg-blue-700 text-sm font-semibold text-white shadow-xs transition-all hover:shadow-blue-600/40 disabled:opacity-60">
-            <Check size={15} />
-            {isSubmitting ? 'Saving…' : 'Save Changes'}
-          </button>
-          <button type="button" onClick={() => navigate(-1)}
-            className="rounded-xl border border-slate-200 px-6 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50">
-            Cancel
-          </button>
+          <Button type="submit" icon={Check} loading={isSubmitting}>{isSubmitting ? 'Saving…' : 'Save changes'}</Button>
+          <Button variant="secondary" onClick={() => navigate(-1)}>Cancel</Button>
         </div>
       </form>
       </div>

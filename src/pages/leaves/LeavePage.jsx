@@ -8,7 +8,7 @@ import { useAuthStore } from '@/store/authStore'
 import { dateLabel } from '@/lib/format'
 import { dayCount, leaveRange } from '@/lib/leave'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, Tabs, Table, StatusPill, EmptyState, Pagination, Input, Select, Avatar } from '@/components/ui/kit'
+import { PageHeader, Card, Button, Tabs, Table, StatusPill, EmptyState, Pagination, Input, Select, Avatar, QueryError } from '@/components/ui/kit'
 import { BalanceCards, LeaveTypeChip } from '@/components/leave/BalanceCards'
 import { ApplyLeaveModal } from '@/components/leave/ApplyLeaveModal'
 import { LeaveDetailModal } from '@/components/leave/LeaveDetailModal'
@@ -29,7 +29,7 @@ export default function LeavePage() {
   const [openLeave, setOpenLeave] = useState(null)
   const [ledger, setLedger] = useState(null)
 
-  const { data: summary = [], isLoading: loadingSummary } = useQuery({
+  const { data: summary = [], isLoading: loadingSummary, error: summaryError, refetch: refetchSummary, isFetching: fetchingSummary } = useQuery({
     queryKey: ['leave-summary', 'me'],
     queryFn: () => leaveApi.summary().then((r) => r.data?.data ?? []),
     enabled: !!user?.employee_id,
@@ -64,6 +64,9 @@ export default function LeavePage() {
           {user?.employee_id && <Button icon={Plus} onClick={() => setApplying('self')}>Apply leave</Button>}
         </>} />
 
+      {user?.employee_id && summaryError && !loadingSummary && (
+        <Card padded={false}><QueryError title="Couldn’t load your leave balance" onRetry={refetchSummary} retrying={fetchingSummary} error={summaryError} /></Card>
+      )}
       {user?.employee_id && (
         <BalanceCards rows={summary.filter((r) => r.leave_type.is_active || r.balance_id)} loading={loadingSummary}
           onOpen={(row) => setLedger({ id: row.balance_id, title: `${row.leave_type.name} — history` })} />
@@ -84,7 +87,7 @@ export default function LeavePage() {
 
 function MyRequests({ onOpen, onApply, hasProfile }) {
   const [page, setPage] = useState(1)
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['leaves', 'mine', page],
     queryFn: () => leaveApi.list({ mine: 1, page, per_page: 15 }).then((r) => r.data),
     enabled: hasProfile,
@@ -97,14 +100,16 @@ function MyRequests({ onOpen, onApply, hasProfile }) {
 
   return (
     <Card padded={false}>
-      {isLoading ? <div className="flex justify-center py-14"><Spinner className="h-7 w-7" /></div> : (
+      {isLoading ? <div className="flex justify-center py-14"><Spinner className="h-7 w-7" /></div> : error ? (
+        <QueryError title="Couldn’t load your leave requests" onRetry={refetch} retrying={isFetching} error={error} />
+      ) : (
         <Table rows={data?.data ?? []} onRowClick={(l) => onOpen(l.id)}
           empty={<EmptyState icon={CalendarRange} title="No leave requests yet" description="Plan some time off — your balance is above."
             action={<Button icon={Plus} onClick={onApply}>Apply leave</Button>} />}
           columns={[
             { key: 'type', label: 'Type', render: (l) => <LeaveTypeChip type={l.leave_type} /> },
             { key: 'dates', label: 'Dates', render: (l) => <span className="font-medium text-slate-800">{leaveRange(l, { year: true })}</span> },
-            { key: 'days', label: 'Days', render: (l) => <span className="text-slate-600">{dayCount(l.days)}</span> },
+            { key: 'days', label: 'Days', align: 'right', render: (l) => <span className="tabular-nums text-slate-600">{dayCount(l.days)}</span> },
             { key: 'status', label: 'Status', render: (l) => <StatusPill status={l.status} /> },
             { key: 'applied', label: 'Applied', render: (l) => <span className="text-xs text-slate-500">{dateLabel(l.created_at)}</span> },
           ]} />
@@ -119,7 +124,7 @@ function AllRequests({ branchId, onOpen }) {
   const [page, setPage] = useState(1)
   const set = (patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1) }
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['leaves', 'all', filters, branchId, page],
     queryFn: () => leaveApi.list({
       status: filters.status || undefined, search: filters.search || undefined, branch_id: branchId || undefined, page, per_page: 20,
@@ -143,7 +148,9 @@ function AllRequests({ branchId, onOpen }) {
         </Select>
       </div>
       <Card padded={false}>
-        {isLoading ? <div className="flex justify-center py-14"><Spinner className="h-7 w-7" /></div> : (
+        {isLoading ? <div className="flex justify-center py-14"><Spinner className="h-7 w-7" /></div> : error ? (
+        <QueryError title="Couldn’t load leave requests" onRetry={refetch} retrying={isFetching} error={error} />
+      ) : (
           <Table rows={data?.data ?? []} onRowClick={(l) => onOpen(l.id)}
             empty={<EmptyState icon={Inbox} title="No requests match" />}
             columns={[
@@ -152,13 +159,13 @@ function AllRequests({ branchId, onOpen }) {
                   <Avatar name={`${l.employee?.first_name} ${l.employee?.last_name}`} size="sm" />
                   <div>
                     <p className="font-medium text-slate-800">{l.employee?.first_name} {l.employee?.last_name}</p>
-                    <p className="text-xs text-slate-400">{l.employee?.employee_code}{l.employee?.designation?.title && ` · ${l.employee.designation.title}`}</p>
+                    <p className="text-xs text-slate-500">{l.employee?.employee_code}{l.employee?.designation?.title && ` · ${l.employee.designation.title}`}</p>
                   </div>
                 </div>
               ) },
               { key: 'type', label: 'Type', render: (l) => <LeaveTypeChip type={l.leave_type} /> },
               { key: 'dates', label: 'Dates', render: (l) => <span className="text-slate-800">{leaveRange(l, { year: true })}</span> },
-              { key: 'days', label: 'Days', render: (l) => dayCount(l.days) },
+              { key: 'days', label: 'Days', align: 'right', render: (l) => <span className="tabular-nums">{dayCount(l.days)}</span> },
               { key: 'status', label: 'Status', render: (l) => <StatusPill status={l.status} /> },
             ]} />
         )}

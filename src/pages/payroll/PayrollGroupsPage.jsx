@@ -104,13 +104,13 @@ export default function PayrollGroupsPage() {
             {byBranch.map((b) => (
               <div key={b.id} className="space-y-2">
                 {byBranch.length > 1 || branches.length > 1 ? (
-                  <p className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-slate-400"><Building size={12} /> {b.name}</p>
+                  <p className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500"><Building size={12} /> {b.name}</p>
                 ) : null}
                 {b.groups.map((g) => (
                   <GroupCard key={g.id} group={g} active={g.id === selected?.id} onClick={() => setSelectedId(g.id)} />
                 ))}
                 {Number(ungrouped[b.id] ?? 0) > 0 && (
-                  <div className="flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-2.5 text-[13px] text-slate-500">
+                  <div className="flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-2.5 text-xs text-slate-500">
                     <Users size={14} className="shrink-0" />
                     <span><b className="text-slate-700">{ungrouped[b.id]}</b> active employee{Number(ungrouped[b.id]) === 1 ? '' : 's'} in no group: pay them in a “Not in any group” run, or add them to a group.</span>
                   </div>
@@ -133,7 +133,7 @@ export default function PayrollGroupsPage() {
       )}
 
       {groups.length > 0 && ungroupedTotal === 0 && (
-        <p className="flex items-center gap-1.5 text-[13px] text-slate-500"><CheckCircle2 size={14} className="text-emerald-500" /> Everyone active is in a group.</p>
+        <p className="flex items-center gap-1.5 text-xs text-slate-500"><CheckCircle2 size={14} className="text-emerald-500" /> Everyone active is in a group.</p>
       )}
 
       {editing && (
@@ -161,7 +161,7 @@ function HowItWorks() {
       {steps.map(([title, text], i) => (
         <div key={title} className="flex gap-3">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">{i + 1}</span>
-          <div><p className="text-sm font-semibold text-slate-800">{title}</p><p className="text-[13px] text-slate-500">{text}</p></div>
+          <div><p className="text-sm font-semibold text-slate-800">{title}</p><p className="text-xs text-slate-500">{text}</p></div>
         </div>
       ))}
     </div>
@@ -181,10 +181,10 @@ function GroupCard({ group, active, onClick }) {
           <p className="truncate font-semibold text-slate-900">{group.name}</p>
           {!group.is_active && <StatusPill status="inactive" label="Archived" />}
         </div>
-        <p className="text-[13px] text-slate-500">{group.employees_count} member{group.employees_count === 1 ? '' : 's'}{group.description ? ` · ${group.description}` : ''}</p>
+        <p className="text-xs text-slate-500">{group.employees_count} member{group.employees_count === 1 ? '' : 's'}{group.description ? ` · ${group.description}` : ''}</p>
         {run && (
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
-            <CalendarClock size={12} /> {monthLabel(run.month, run.year)} <StatusPill status={run.status} dot={false} className="px-1.5 py-0 text-[11px]" />
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+            <CalendarClock size={12} /> {monthLabel(run.month, run.year)} <StatusPill status={run.status} dot={false} className="px-1.5 py-0 text-2xs" />
             {run.net ? <span className="tabular-nums">{money(run.net)}</span> : null}
           </p>
         )}
@@ -228,7 +228,7 @@ function MembersPanel({ group, canManage, onEdit, onArchive, archiving, onDelete
         )} className="px-5 py-4" />
 
       {!group.is_active && (
-        <p className="mx-5 mb-3 flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-500">
+        <p className="mx-5 mb-3 flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
           <Info size={14} className="mt-0.5 shrink-0" /> Archived: no new runs can be opened for this group. Its past runs and payslips are kept.
         </p>
       )}
@@ -252,7 +252,7 @@ function MembersPanel({ group, canManage, onEdit, onArchive, archiving, onDelete
           action={canManage && group.is_active && <Button icon={UserPlus} onClick={() => setAdding(true)}>Add people</Button>} />
       ) : (
         <div className="max-h-[560px] overflow-y-auto">
-          <table className="w-full text-[14px]">
+          <table className="w-full text-sm">
             <thead className="sticky top-0 bg-slate-50/95 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
               <tr>
                 {canManage && (
@@ -273,7 +273,7 @@ function MembersPanel({ group, canManage, onEdit, onArchive, archiving, onDelete
                   {canManage && <td className="px-5 py-2"><input type="checkbox" className="h-4 w-4 rounded" checked={picked.has(m.id)} onChange={() => toggle(m.id)} aria-label={`Select ${m.name}`} /></td>}
                   <td className="px-3 py-2">
                     <Link to={`/employees/${m.id}`} className="font-medium text-slate-800 hover:text-blue-700">{m.name}</Link>
-                    <p className="text-xs text-slate-400">{m.employee_code}</p>
+                    <p className="text-xs text-slate-500">{m.employee_code}</p>
                   </td>
                   <td className="hidden px-3 py-2 text-slate-600 sm:table-cell">{m.department ?? '—'}</td>
                   <td className="hidden px-3 py-2 text-slate-600 md:table-cell">{m.designation ?? '—'}</td>
@@ -366,7 +366,7 @@ function AddMembersModal({ group, onClose, onDone }) {
             </div>
             <div className="max-h-80 overflow-y-auto rounded-lg border border-slate-200">
               {employees.length === 0 ? (
-                <p className="px-4 py-8 text-center text-sm text-slate-400">{isFetching ? 'Searching…' : only === 'none' && !debounced ? 'Everyone in this branch is already in a group.' : 'No employees found.'}</p>
+                <p className="px-4 py-8 text-center text-sm text-slate-500">{isFetching ? 'Searching…' : only === 'none' && !debounced ? 'Everyone in this branch is already in a group.' : 'No employees found.'}</p>
               ) : (
                 <ul className="divide-y divide-slate-100">
                   {employees.map((e) => (
@@ -374,10 +374,10 @@ function AddMembersModal({ group, onClose, onDone }) {
                       <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-slate-50">
                         <input type="checkbox" className="h-4 w-4 rounded" checked={picked.has(e.id)} onChange={() => toggle(e)} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-medium text-slate-800">{name(e)}</span>
-                          <span className="block text-xs text-slate-400">{e.employee_code}{e.department?.name ? ` · ${e.department.name}` : ''}</span>
+                          <span className="block truncate text-sm font-medium text-slate-800">{name(e)}</span>
+                          <span className="block text-xs text-slate-500">{e.employee_code}{e.department?.name ? ` · ${e.department.name}` : ''}</span>
                         </span>
-                        {e.payroll_group && <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset', groupColor(e.payroll_group.color).chip)}>{e.payroll_group.name}</span>}
+                        {e.payroll_group && <span className={cn('rounded-md px-1.5 py-0.5 text-2xs font-medium ring-1 ring-inset', groupColor(e.payroll_group.color).chip)}>{e.payroll_group.name}</span>}
                       </label>
                     </li>
                   ))}
@@ -392,7 +392,7 @@ function AddMembersModal({ group, onClose, onDone }) {
                 </button>
               )}
             </div>
-            {movingCount > 0 && <p className="text-[13px] text-amber-700">{movingCount} of them will move here from their current group.</p>}
+            {movingCount > 0 && <p className="text-xs text-amber-700">{movingCount} of them will move here from their current group.</p>}
           </>
         ) : (
           <>

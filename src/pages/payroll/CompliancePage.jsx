@@ -8,7 +8,7 @@ import { useAuthStore } from '@/store/authStore'
 import { money, number, MONTHS, dateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Select, Tabs, Table, EmptyState, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, Select, Tabs, Table, EmptyState, QueryError } from '@/components/ui/kit'
 
 const REPORTS = [
   { key: 'pf-ecr', label: 'PF ECR file', hint: 'Upload on the EPFO portal', icon: FileText, ext: 'txt' },
@@ -38,7 +38,7 @@ export default function CompliancePage() {
   const params = { ...period, branch_id: branchId || undefined }
   const years = [period.year + 1, period.year, period.year - 1, period.year - 2].filter((y) => y <= new Date().getFullYear() + 1)
 
-  const { data: summary, isLoading, error } = useQuery({
+  const { data: summary, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['compliance-summary', params],
     queryFn: () => complianceApi.summary(params).then((r) => r.data.data),
     placeholderData: (prev) => prev,
@@ -59,9 +59,9 @@ export default function CompliancePage() {
           </div>
         )} />
 
-      <ErrorBanner error={error} />
-
-      {isLoading || !summary ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : (
+      {error && !isFetching ? (
+        <Card><QueryError title="Couldn’t load compliance for this month" onRetry={refetch} retrying={isFetching} error={error} /></Card>
+      ) : isLoading || !summary ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : (
         <>
           {summary.unfinalized_runs.length > 0 && (
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -109,7 +109,7 @@ export default function CompliancePage() {
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {REPORTS.map((r) => <DownloadTile key={r.key} report={r} params={params} />)}
                 </div>
-                <p className="mt-3 text-xs text-slate-400">Every download is recorded in the audit trail. PAN appears in full only for people allowed to see sensitive employee data.</p>
+                <p className="mt-3 text-xs text-slate-500">Every download is recorded in the audit trail. PAN appears in full only for people allowed to see sensitive employee data.</p>
               </Card>
 
               <Previews params={params} />
@@ -139,7 +139,7 @@ function DueCard({ icon: Icon, tone, title, amount, due, lines, warning }) {
         <div className={cn('flex h-10 w-10 items-center justify-center rounded-xl', TONES[tone])}><Icon size={19} /></div>
       </div>
       {due && (
-        <p className={cn('mt-1 flex items-center gap-1.5 text-xs font-medium', left < 0 ? 'text-slate-400' : left <= 3 ? 'text-rose-600' : 'text-slate-500')}>
+        <p className={cn('mt-1 flex items-center gap-1.5 text-xs font-medium', left < 0 ? 'text-slate-500' : left <= 3 ? 'text-rose-600' : 'text-slate-500')}>
           <CalendarClock size={13} /> Due {dateLabel(due)}{left >= 0 && ` · ${left === 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`}`}
         </p>
       )}
@@ -171,11 +171,11 @@ function DownloadTile({ report, params }) {
         <span className="block text-sm font-semibold text-slate-800">{report.label}</span>
         <span className="block truncate text-xs text-slate-500">{download.isError ? 'Could not download — try again' : report.hint}</span>
       </span>
-      <button type="button" title={`Download ${report.ext ?? 'csv'}`} disabled={download.isPending} onClick={() => download.mutate('file')}
-        className="rounded-md px-1.5 py-1 text-[12px] font-semibold uppercase text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Download size={13} className="mr-0.5 inline" />{report.ext ?? 'csv'}</button>
+      <button type="button" title={`Download ${report.ext ?? 'csv'}`} aria-label={`Download ${report.label} (${report.ext ?? 'csv'})`} disabled={download.isPending} onClick={() => download.mutate('file')}
+        className="rounded-md px-1.5 py-1 text-xs font-semibold uppercase text-slate-500 hover:bg-slate-100 hover:text-slate-800"><Download size={13} className="mr-0.5 inline" />{report.ext ?? 'csv'}</button>
       {report.key !== 'pf-ecr' && (
-        <button type="button" title="Printable PDF statement" disabled={download.isPending} onClick={() => download.mutate('pdf')}
-          className="rounded-md px-1.5 py-1 text-[12px] font-semibold uppercase text-blue-600 hover:bg-blue-50">PDF</button>
+        <button type="button" title="Printable PDF statement" aria-label={`Download ${report.label} as PDF`} disabled={download.isPending} onClick={() => download.mutate('pdf')}
+          className="rounded-md px-1.5 py-1 text-xs font-semibold uppercase text-blue-600 hover:bg-blue-50">PDF</button>
       )}
     </div>
   )
@@ -192,7 +192,7 @@ function Form16Section() {
   const fys = fyList()
   const [fy, setFy] = useState(fys[0])
   const branchId = useAuthStore((s) => s.activeBranchId)
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['form16', fy, branchId],
     queryFn: () => complianceApi.form16List({ financial_year: fy, branch_id: branchId || undefined }).then((r) => r.data),
   })
@@ -215,10 +215,12 @@ function Form16Section() {
         <p className="flex items-center gap-2 bg-amber-50 px-5 py-2 text-xs text-amber-800"><AlertTriangle size={13} />
           Add the organisation’s PAN and TAN under <Link to="/settings/organisation" className="font-semibold underline">Organisation settings</Link> — they’re printed on Form 16.</p>
       )}
-      {isLoading ? <div className="flex justify-center py-10"><Spinner className="h-6 w-6" /></div> : (
+      {isLoading ? <div className="flex justify-center py-10"><Spinner className="h-6 w-6" /></div> : error ? (
+        <QueryError title="Couldn’t load Form 16 data" onRetry={refetch} retrying={isFetching} error={error} />
+      ) : (
         <Table rows={data?.data ?? []} rowKey="employee_id" empty={<EmptyState icon={FileText} title="No finalized payroll in this year" />}
           columns={[
-            { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-400">{r.employee_code}</p></div> },
+            { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-500">{r.employee_code}</p></div> },
             { key: 'pan', label: 'PAN', render: (r) => r.pan ?? <span className="text-xs text-rose-600">Missing</span> },
             { key: 'months', label: 'Months', align: 'right' },
             { key: 'taxable', label: 'Salary paid', align: 'right', render: (r) => money(r.taxable) },
@@ -248,7 +250,7 @@ const PREVIEW_COLUMNS = {
 
 function Previews({ params }) {
   const [tab, setTab] = useState('pf')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['compliance-preview', tab, params],
     queryFn: () => complianceApi.preview(tab, params).then((r) => r.data.data),
     placeholderData: (prev) => prev,
@@ -268,7 +270,9 @@ function Previews({ params }) {
       <div className="border-b border-slate-100 px-4 py-3">
         <Tabs value={tab} onChange={setTab} tabs={[{ key: 'pf', label: 'PF' }, { key: 'esi', label: 'ESI' }, { key: 'pt', label: 'Professional tax' }, { key: 'tds', label: 'TDS' }]} />
       </div>
-      {isLoading || !Array.isArray(data) ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : (
+      {error && !isFetching ? (
+        <QueryError title="Couldn’t load this preview" onRetry={refetch} retrying={isFetching} error={error} />
+      ) : isLoading || !Array.isArray(data) ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : (
         <Table rows={data.map((r, i) => ({ ...r, _k: `${r.employee_code}-${i}` }))} rowKey="_k" columns={columns}
           empty={<EmptyState title="Nobody in this return this month" />} />
       )}

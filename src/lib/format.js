@@ -4,6 +4,12 @@ export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', '
 export const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3))
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
+/** Today's date (or the given one) as YYYY-MM-DD in local time. toISOString() is UTC, which is the previous day before 05:30 IST. */
+export function todayISO(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const inr2 = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const num = new Intl.NumberFormat('en-IN')
@@ -42,6 +48,19 @@ export function monthLabel(month, year) {
 export function dateLabel(value, opts = { day: 'numeric', month: 'short', year: 'numeric' }) {
   if (!value) return '—'
   return new Date(value).toLocaleDateString('en-IN', opts)
+}
+
+/** 22 Dec 2026, 10:30 am. */
+export function dateTimeLabel(value) {
+  if (!value) return '—'
+  return new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+/** "18:30" or "18:30:00" → "6:30 PM". For shift times stored as plain clock strings. */
+export function clock12(value) {
+  if (!value) return '—'
+  const [h, m] = String(value).split(':').map(Number)
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
 export function timeLabel(value) {

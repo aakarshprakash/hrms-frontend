@@ -1,14 +1,46 @@
 @import "tailwindcss";
 
 @theme {
+  /* One UI family, self-hosted (see main.jsx). `font-display` kept as an alias so old classes still work. */
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font-sans);
+
+  /* Brand: navy for brand surfaces only, teal for the logo/illustration only, never UI state. */
   --color-brand-navy: #0d1b2a;
   --color-brand-blue: #2563eb;
   --color-brand-teal: #10b981;
   --color-brand-gray: #f2f4f7;
   --color-brand-slate: #64748b;
-  --color-canvas: #f6f7fb;
+
+  /* Surfaces & text. fg-subtle is the lightest grey allowed for text (4.7:1 on white). */
+  --color-canvas: #f1f5f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-fg: #0f172a;
+  --color-fg-muted: #475569;
+  --color-fg-subtle: #64748b;
+
+  /* Actions. Every solid fill below passes WCAG AA with white text. */
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-soft: #eff6ff;
+  --color-on-primary: #ffffff;
+  --color-ring: #2563eb;
+
+  --color-success: #047857;
+  --color-success-hover: #065f46;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #e11d48;
+  --color-danger-hover: #be123c;
+  --color-danger-soft: #fff1f2;
 
   /* One step larger than Tailwind's defaults (12 / 14 / 16px) for easier reading. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.25rem;
   --text-sm: 0.9375rem;
@@ -28,9 +60,15 @@
  */
 @layer base {
   *, ::after, ::before, ::backdrop, ::file-selector-button {
-    border-color: var(--color-slate-200, currentColor);
+    border-color: var(--color-border, currentColor);
   }
+
+  /* One visible focus ring for every keyboard-focused control. Mouse clicks don't trigger it. */
+  :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
 }
+
+/* Money, counts and times line up in columns. */
+@utility num { font-variant-numeric: tabular-nums slashed-zero; }
 
 * {
   box-sizing: border-box;
@@ -38,23 +76,30 @@
 
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   /* Inter's clearer alternates: open digits, single-storey l, straight-sided t. */
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #0f172a;
-  background-color: #f6f7fb;
+  color: var(--color-fg);
+  background-color: var(--color-canvas);
 }
 
 /* Explicit colors for form elements — Tailwind v4 resets strip browser defaults */
 input, textarea, select {
-  color: #0f172a !important;
-  background-color: #ffffff;
+  color: var(--color-fg) !important;
+  background-color: var(--color-surface);
+}
+
+/* The rule above beats Tailwind's disabled: utilities, so disabled fields need their own look. */
+input:disabled, textarea:disabled, select:disabled {
+  color: #64748b !important;
+  background-color: #f8fafc;
+  cursor: not-allowed;
 }
 
 input::placeholder, textarea::placeholder {
-  color: #94a3b8;
+  color: var(--color-fg-subtle);
   opacity: 1;
 }
 
@@ -78,3 +123,9 @@ input::placeholder, textarea::placeholder {
 .sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.12) transparent; }
 .sidebar-scroll::-webkit-scrollbar { width: 6px; }
 .sidebar-scroll::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.12); border-radius: 9999px; }
+
+/* Roll call: each person's square settles in once on load (skipped under reduced motion). */
+@keyframes rollcall-in {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
+}

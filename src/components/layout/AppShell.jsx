@@ -1,11 +1,22 @@
 import { useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
 import SubscriptionBanner from './SubscriptionBanner'
 
+// Below Tailwind's lg breakpoint the sidebar is an overlay drawer, so it starts closed there.
+const isDesktop = () => window.innerWidth >= 1024
+
 export default function AppShell() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(isDesktop)
+  const { pathname } = useLocation()
+  const [lastPath, setLastPath] = useState(pathname)
+
+  // Close the phone drawer on any route change (state adjusted during render, no effect needed).
+  if (pathname !== lastPath) {
+    setLastPath(pathname)
+    if (!isDesktop()) setSidebarOpen(false)
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">

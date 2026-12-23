@@ -4,15 +4,17 @@ import { CreditCard, Receipt, Save, CheckCircle2, Ban, FilePlus2 } from 'lucide-
 import { billingApi } from '@/lib/api/billing'
 import { money, dateLabel } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
-import { Card, CardHeader, Button, Field, Input, Select, Modal, StatusPill, ErrorBanner, Table, EmptyState } from '@/components/ui/kit'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import { Card, CardHeader, Button, Field, Input, Select, Modal, StatusPill, ErrorBanner, Table, EmptyState, QueryError } from '@/components/ui/kit'
 
 /** The platform operator's view of one organisation's subscription and invoices. */
 export default function SubscriptionPanel({ companyId }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['platform-subscription', companyId],
     queryFn: () => billingApi.companySubscription(companyId).then((r) => r.data),
   })
 
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load the subscription" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <Card className="mt-6 flex justify-center py-10"><Spinner className="h-6 w-6" /></Card>
 
   return (
@@ -91,6 +93,7 @@ function SubscriptionForm({ companyId, data }) {
 function InvoiceList({ companyId, invoices }) {
   const qc = useQueryClient()
   const [paying, setPaying] = useState(null)
+  const [voiding, setVoiding] = useState(null)
   const [payment, setPayment] = useState({ payment_method: 'bank_transfer', payment_reference: '', paid_at: '' })
   const refresh = () => qc.invalidateQueries({ queryKey: ['platform-subscription', companyId] })
   const markPaid = useMutation({
@@ -104,13 +107,13 @@ function InvoiceList({ companyId, invoices }) {
       <CardHeader title="Invoices" icon={Receipt} />
       <Table rows={invoices} empty={<EmptyState title="No invoices" />}
         columns={[
-          { key: 'number', label: 'Invoice', render: (i) => <div><p className="font-mono text-xs font-semibold">{i.number}</p><p className="text-[12px] text-slate-400">{dateLabel(i.period_start)} – {dateLabel(i.period_end)}</p></div> },
+          { key: 'number', label: 'Invoice', render: (i) => <div><p className="font-mono text-xs font-semibold">{i.number}</p><p className="text-xs text-slate-500">{dateLabel(i.period_start)} – {dateLabel(i.period_end)}</p></div> },
           { key: 'total', label: 'Total', align: 'right', render: (i) => money(i.total, { paise: true }) },
           { key: 'status', label: 'Status', render: (i) => <StatusPill status={i.status === 'issued' ? 'pending' : i.status} label={i.status === 'issued' ? `Due ${dateLabel(i.due_on)}` : undefined} /> },
           { key: 'actions', label: '', align: 'right', render: (i) => i.status === 'issued' && (
             <div className="flex justify-end gap-1.5">
               <Button size="sm" variant="success" icon={CheckCircle2} onClick={() => setPaying(i)}>Paid</Button>
-              <Button size="sm" variant="ghost" icon={Ban} onClick={() => { if (confirm(`Void ${i.number}?`)) voidInvoice.mutate(i.id) }}>Void</Button>
+              <Button size="sm" variant="ghost" icon={Ban} onClick={() => setVoiding(i)}>Void</Button>
             </div>
           ) },
         ]} />
@@ -132,6 +135,9 @@ function InvoiceList({ companyId, invoices }) {
           </div>
         </Modal>
       )}
+      {voiding && <ConfirmDialog danger title={`Void ${voiding.number}?`} message="It will no longer be payable."
+        confirmLabel="Void invoice" isPending={voidInvoice.isPending} error={voidInvoice.error}
+        onConfirm={() => voidInvoice.mutate(voiding.id, { onSuccess: () => setVoiding(null) })} onCancel={() => setVoiding(null)} />}
     </Card>
   )
 }

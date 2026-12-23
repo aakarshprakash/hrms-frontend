@@ -7,9 +7,9 @@ import { payrollApi } from '@/lib/api/payroll'
 import { useAuthStore } from '@/store/authStore'
 import { money, moneyShort, MONTHS_SHORT } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
-import { SERIES } from '@/lib/chart'
+import { SERIES, GRID, TICK, CURSOR } from '@/lib/chart'
 import PayrollMonthChecklist from '@/components/payroll/PayrollMonthChecklist'
-import { PageHeader, Card, CardHeader, StatCard, Button, Select, EmptyState, Table, ChartTooltip } from '@/components/ui/kit'
+import { PageHeader, Card, CardHeader, StatCard, Button, Select, EmptyState, Table, ChartTooltip, QueryError } from '@/components/ui/kit'
 
 const STATUTORY = [
   { key: 'pf', label: 'Provident fund', hint: 'Employee + employer + EPS', color: SERIES[0] },
@@ -24,10 +24,10 @@ export default function PayrollDashboardPage() {
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
 
-  const { data: summary, isLoading } = useQuery({
+  const { data: summary, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['payroll-summary', activeBranch?.id, year],
     queryFn: () => payrollApi.summary({ year, ...(activeBranch ? { branch_id: activeBranch.id } : {}) })
-      .then((r) => r.data?.data ?? r.data).catch(() => null),
+      .then((r) => r.data?.data ?? r.data),
     retry: false,
   })
 
@@ -53,6 +53,9 @@ export default function PayrollDashboardPage() {
       <div className="mb-6"><PayrollMonthChecklist branchId={activeBranch?.id} /></div>
 
       {isLoading ? <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
+        : error ? (
+          <Card><QueryError title="Couldn’t load the payroll overview" onRetry={refetch} retrying={isFetching} error={error} /></Card>
+        )
         : !hasData ? (
           <Card>
             <EmptyState icon={Wallet} title={`No processed payroll in ${year}`}
@@ -78,14 +81,14 @@ export default function PayrollDashboardPage() {
                 <div className="h-[300px] px-2 pb-3 pt-4">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={monthly} margin={{ top: 4, right: 16, left: -4, bottom: 0 }}>
-                      <CartesianGrid vertical={false} stroke="#f1f5f9" />
-                      <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                      <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v) => moneyShort(v).replace('₹', '')} width={48} />
-                      <Tooltip content={<ChartTooltip format={(v) => money(v)} />} cursor={{ fill: '#f8fafc' }} />
+                      <CartesianGrid vertical={false} stroke={GRID} />
+                      <XAxis dataKey="label" tickLine={false} axisLine={false} tick={TICK} />
+                      <YAxis tickLine={false} axisLine={false} tick={TICK} tickFormatter={(v) => moneyShort(v).replace('₹', '')} width={48} />
+                      <Tooltip content={<ChartTooltip format={(v) => money(v)} />} cursor={CURSOR} />
                       <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} formatter={(v) => <span className="text-slate-600">{v}</span>} />
-                      <Bar dataKey="net_pay" name="Net pay" stackId="g" fill="#2a78d6" stroke="#fff" strokeWidth={2} maxBarSize={36} isAnimationActive={false} />
-                      <Bar dataKey="total_deductions" name="Deductions" stackId="g" fill="#9ec5f4" stroke="#fff" strokeWidth={2} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
-                      <Line dataKey="employer_cost" name="Cost to company" type="monotone" stroke="#0f172a" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+                      <Bar dataKey="net_pay" name="Net pay" stackId="g" fill={SERIES[0]} stroke="#fff" strokeWidth={2} maxBarSize={36} isAnimationActive={false} />
+                      <Bar dataKey="total_deductions" name="Deductions" stackId="g" fill={SERIES[6]} stroke="#fff" strokeWidth={2} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+                      <Line dataKey="employer_cost" name="Cost to company" type="monotone" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -106,10 +109,10 @@ export default function PayrollDashboardPage() {
                     <li key={s.key} className="flex items-center gap-3 py-2.5">
                       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
                       <div className="min-w-0 flex-1">
-                        <p className="text-[14px] font-medium text-slate-800">{s.label}</p>
+                        <p className="text-sm font-medium text-slate-800">{s.label}</p>
                         <p className="text-xs text-slate-500">{s.hint}</p>
                       </div>
-                      <span className="text-[14px] font-semibold tabular-nums text-slate-900">{money(summary.statutory?.[s.key] ?? 0)}</span>
+                      <span className="text-sm font-semibold tabular-nums text-slate-900">{money(summary.statutory?.[s.key] ?? 0)}</span>
                     </li>
                   ))}
                 </ul>
@@ -125,11 +128,11 @@ export default function PayrollDashboardPage() {
                       const share = summary.total_gross ? (d.total_gross / summary.total_gross) * 100 : 0
                       return (
                         <li key={d.name}>
-                          <div className="mb-1 flex items-center justify-between gap-3 text-[14px]">
+                          <div className="mb-1 flex items-center justify-between gap-3 text-sm">
                             <span className="truncate font-medium text-slate-700">{d.name}
-                              <span className="ml-1.5 font-normal text-slate-400">{d.employee_count} {d.employee_count === 1 ? 'person' : 'people'}</span>
+                              <span className="ml-1.5 font-normal text-slate-500">{d.employee_count} {d.employee_count === 1 ? 'person' : 'people'}</span>
                             </span>
-                            <span className="whitespace-nowrap tabular-nums text-slate-900">{money(d.total_gross)} <span className="text-slate-400">· {share.toFixed(0)}%</span></span>
+                            <span className="whitespace-nowrap tabular-nums text-slate-900">{money(d.total_gross)} <span className="text-slate-500">· {share.toFixed(0)}%</span></span>
                           </div>
                           <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                             <div className="h-full rounded-full bg-blue-500" style={{ width: `${share}%` }} />

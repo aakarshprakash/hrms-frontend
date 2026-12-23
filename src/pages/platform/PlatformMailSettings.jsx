@@ -4,7 +4,7 @@ import { Mail, Save, Send, CheckCircle2, Info } from 'lucide-react'
 import api from '@/lib/api/axios'
 import { useAuthStore } from '@/store/authStore'
 import { Spinner } from '@/components/ui/Spinner'
-import { Card, CardHeader, Button, Field, Input, Select, Toggle, ErrorBanner } from '@/components/ui/kit'
+import { Card, CardHeader, Button, Field, Input, Select, Toggle, ErrorBanner, QueryError } from '@/components/ui/kit'
 
 const mailApi = {
   get: () => api.get('/platform/mail-settings'),
@@ -17,7 +17,8 @@ const mailApi = {
  * every organisation's emails unless it sets up its own.
  */
 export default function PlatformMailSettings() {
-  const { data, isLoading } = useQuery({ queryKey: ['platform-mail'], queryFn: () => mailApi.get().then((r) => r.data) })
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({ queryKey: ['platform-mail'], queryFn: () => mailApi.get().then((r) => r.data) })
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load mail settings" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   return <MailForm key={JSON.stringify(data.data)} config={data} />

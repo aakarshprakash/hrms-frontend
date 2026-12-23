@@ -4,6 +4,7 @@ import { leaveApi } from '@/lib/api/leaves'
 import { useAuthStore } from '@/store/authStore'
 import { cn } from '@/lib/utils'
 import { Modal, Button, Field, Select, Textarea, ErrorBanner } from '@/components/ui/kit'
+import { dateLabel } from '@/lib/format'
 
 /** Covers a past absent day with leave: a one-day leave request linked to the attendance record. */
 export default function MarkAbsentAsLeaveModal({ record, onClose, onSuccess }) {
@@ -44,7 +45,7 @@ export default function MarkAbsentAsLeaveModal({ record, onClose, onSuccess }) {
 
   return (
     <Modal size="sm" title="Cover this day with leave" onClose={onClose}
-      subtitle={`${new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} · currently absent`}
+      subtitle={`${dateLabel(new Date(date + 'T00:00:00'), { weekday: 'long', day: 'numeric', month: 'long' })} · currently absent`}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={submit.isPending} onClick={send}>Submit request</Button></>}>
       <div className="space-y-4">
         <ErrorBanner error={submit.error} />

@@ -6,12 +6,12 @@ import {
 } from 'lucide-react'
 import { meApi } from '@/lib/api/me'
 import { openPayslipPdf } from '@/lib/api/payroll'
-import { money, monthLabel, WEEKDAYS } from '@/lib/format'
+import { money, monthLabel, WEEKDAYS, dateLabel } from '@/lib/format'
 import { dayCount, leaveRange, num, typeColor } from '@/lib/leave'
 import { cn } from '@/lib/utils'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
-import { Card, Button, Avatar, StatusPill } from '@/components/ui/kit'
+import { Card, Button, Avatar, StatusPill, QueryError } from '@/components/ui/kit'
 import { ApplyLeaveModal } from '@/components/leave/ApplyLeaveModal'
 import PunchWidget from '@/pages/attendance/PunchWidget'
 
@@ -26,12 +26,17 @@ function greeting() {
  */
 export default function EmployeeHome() {
   const [applying, setApplying] = useState(false)
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['me-home'],
     queryFn: () => meApi.home().then((r) => r.data.data),
   })
 
   if (isLoading) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
+  if (error) {
+    return (
+      <Card><QueryError title="Couldn’t load your home page" onRetry={refetch} retrying={isFetching} error={error} /></Card>
+    )
+  }
   if (!data) {
     return <Card className="mx-auto max-w-lg text-center text-sm text-slate-500">Your account isn’t linked to an employee profile yet. Ask HR to link it.</Card>
   }
@@ -44,10 +49,10 @@ export default function EmployeeHome() {
       {/* Greeting */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{greeting()}, {employee.first_name} 👋</h1>
-          <p className="mt-1 text-sm text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{greeting()}, {employee.first_name}</h1>
+          <p className="mt-1 text-sm text-slate-500">{dateLabel(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
         </div>
-        <Link to={`/employees/${employee.id}`} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm hover:shadow-md">
+        <Link to={`/employees/${employee.id}`} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm hover:shadow-md">
           <Avatar name={employee.name} src={employee.avatar_url} />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-slate-900">{employee.designation ?? employee.name}</p>
@@ -82,7 +87,7 @@ export default function EmployeeHome() {
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: typeColor(b.leave_type) }} />{b.leave_type.name}
                   </p>
                   <p className="mt-1 text-2xl font-bold text-slate-900">{num(b.available)}</p>
-                  <p className="text-[12px] text-slate-400">available{b.pending > 0 ? ` · ${num(b.pending)} pending` : ''}</p>
+                  <p className="text-xs text-slate-500">available{b.pending > 0 ? ` · ${num(b.pending)} pending` : ''}</p>
                 </div>
               ))}
             </div>
@@ -138,20 +143,20 @@ function WeekStrip({ week }) {
           const off = d.weekly_off || d.holiday || d.leave === 'full'
           return (
             <div key={d.date} className={cn('px-1.5 py-3 text-center', i === 0 && 'bg-blue-50/60', off && 'bg-slate-50/80')}>
-              <p className={cn('text-[12px] font-semibold uppercase', i === 0 ? 'text-blue-600' : 'text-slate-400')}>{i === 0 ? 'Today' : WEEKDAYS[date.getDay()]}</p>
+              <p className={cn('text-xs font-semibold uppercase', i === 0 ? 'text-blue-600' : 'text-slate-500')}>{i === 0 ? 'Today' : WEEKDAYS[date.getDay()]}</p>
               <p className="text-lg font-bold text-slate-900">{date.getDate()}</p>
               {d.holiday ? (
-                <p className="mt-1 truncate rounded bg-teal-50 px-1 py-0.5 text-[11px] font-semibold text-teal-700" title={d.holiday}>{d.holiday}</p>
+                <p className="mt-1 truncate rounded bg-teal-50 px-1 py-0.5 text-2xs font-semibold text-teal-700" title={d.holiday}>{d.holiday}</p>
               ) : d.leave ? (
-                <p className="mt-1 rounded bg-purple-50 px-1 py-0.5 text-[11px] font-semibold text-purple-700">{d.leave === 'half' ? '½ leave' : 'Leave'}</p>
+                <p className="mt-1 rounded bg-purple-50 px-1 py-0.5 text-2xs font-semibold text-purple-700">{d.leave === 'half' ? '½ leave' : 'Leave'}</p>
               ) : d.weekly_off ? (
-                <p className="mt-1 rounded bg-slate-100 px-1 py-0.5 text-[11px] font-semibold text-slate-500">Off</p>
+                <p className="mt-1 rounded bg-slate-100 px-1 py-0.5 text-2xs font-semibold text-slate-500">Off</p>
               ) : d.shift ? (
-                <p className="mt-1 truncate rounded px-1 py-0.5 text-[11px] font-semibold text-white" style={{ backgroundColor: d.shift.color || '#2563eb' }} title={d.shift.name}>
+                <p className="mt-1 truncate rounded px-1 py-0.5 text-2xs font-semibold text-white" style={{ backgroundColor: d.shift.color || '#2563eb' }} title={d.shift.name}>
                   {d.shift.start}–{d.shift.end}
                 </p>
               ) : (
-                <p className="mt-1 text-[11px] text-slate-400">—</p>
+                <p className="mt-1 text-2xs text-slate-500">—</p>
               )}
             </div>
           )
@@ -175,7 +180,7 @@ function MonthCard({ month }) {
         {items.map(([label, value, cls]) => (
           <div key={label} className="rounded-xl bg-slate-50 py-2.5">
             <p className={cn('text-xl font-bold', cls)}>{value}</p>
-            <p className="text-[12px] text-slate-500">{label}</p>
+            <p className="text-xs text-slate-500">{label}</p>
           </div>
         ))}
       </div>
@@ -205,10 +210,10 @@ function QuickActions({ openRequests, requests, onApply }) {
             <>
               <Icon size={16} className="shrink-0 text-blue-600" />
               <span className="flex-1 truncate">{a.label}</span>
-              {a.badge > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800">{a.badge}</span>}
+              {a.badge > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-2xs font-bold text-amber-800">{a.badge}</span>}
             </>
           )
-          const cls = 'flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-[14px] font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50/40'
+          const cls = 'flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-left text-sm font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50/40'
           return a.to
             ? <Link key={a.label} to={a.to} className={cls}>{body}</Link>
             : <button key={a.label} onClick={a.onClick} className={cls}>{body}</button>
@@ -233,7 +238,7 @@ function PayslipCard({ payslip }) {
     try { await openPayslipPdf(payslip.id, { download: true }) } finally { setBusy(false) }
   }
   return (
-    <Card className="overflow-hidden bg-gradient-to-br from-blue-600 to-indigo-700 text-white">
+    <Card className="overflow-hidden bg-brand-navy text-white">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-blue-100">Latest payslip</p>
         <IndianRupee size={16} className="text-blue-200" />
@@ -265,12 +270,12 @@ function HolidaysCard({ holidays }) {
             return (
               <li key={h.id} className="flex items-center gap-3">
                 <span className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-                  <span className="text-[9px] font-semibold uppercase leading-none">{d.toLocaleDateString('en-IN', { month: 'short' })}</span>
+                  <span className="text-[9px] font-semibold uppercase leading-none">{dateLabel(d, { month: 'short' })}</span>
                   <span className="text-sm font-bold leading-none">{d.getDate()}</span>
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-slate-800">{h.name}</span>
-                  <span className="block text-xs text-slate-500">{d.toLocaleDateString('en-IN', { weekday: 'long' })}</span>
+                  <span className="block text-xs text-slate-500">{dateLabel(d, { weekday: 'long' })}</span>
                 </span>
               </li>
             )

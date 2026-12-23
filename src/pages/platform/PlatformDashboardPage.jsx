@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, Plus, Search, Users, Activity, PauseCircle, Sparkles, LogIn } from 'lucide-react'
+import { Building2, Plus, Search, Users, Activity, PauseCircle, LayoutDashboard, LogIn } from 'lucide-react'
 import { platformApi } from '@/lib/api/platform'
 import { enterSupportMode } from '@/lib/session'
 import { Spinner } from '@/components/ui/Spinner'
 import {
   PageHeader, Card, Button, Modal, Field, Input, Select, StatusPill, StatCard, Table, Pagination, EmptyState, ErrorBanner, Toggle,
 } from '@/components/ui/kit'
+import { dateLabel, number } from '@/lib/format'
 
 export default function PlatformDashboardPage() {
   const navigate = useNavigate()
@@ -42,12 +43,12 @@ export default function PlatformDashboardPage() {
     {
       key: 'name', label: 'Organisation', render: (c) => (
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 text-xs font-bold text-white">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-xs font-bold text-white">
             {c.name.slice(0, 2).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <p className="font-medium text-slate-900 truncate">{c.name} {c.is_demo && <span className="ml-1 rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-700">DEMO</span>}</p>
-            <p className="text-xs text-slate-400 truncate">{c.slug} · {c.email ?? 'no email'}</p>
+            <p className="font-medium text-slate-900 truncate">{c.name} {c.is_demo && <span className="ml-1 rounded bg-amber-100 px-1.5 text-2xs font-semibold text-amber-700">DEMO</span>}</p>
+            <p className="text-xs text-slate-500 truncate">{c.slug} · {c.email ?? 'no email'}</p>
           </div>
         </div>
       ),
@@ -57,7 +58,7 @@ export default function PlatformDashboardPage() {
     { key: 'active_employees_count', label: 'Employees', align: 'right' },
     { key: 'users_count', label: 'Users', align: 'right' },
     { key: 'status', label: 'Status', render: (c) => <StatusPill status={c.status} /> },
-    { key: 'created_at', label: 'Since', render: (c) => <span className="text-xs text-slate-500">{new Date(c.created_at).toLocaleDateString()}</span> },
+    { key: 'created_at', label: 'Since', render: (c) => <span className="text-xs text-slate-500">{dateLabel(c.created_at)}</span> },
     {
       key: 'actions', label: '', align: 'right', render: (c) => (
         <Button size="sm" variant="secondary" icon={LogIn} loading={entering === c.id}
@@ -69,7 +70,7 @@ export default function PlatformDashboardPage() {
 
   return (
     <div>
-      <PageHeader icon={Sparkles} title="Platform console"
+      <PageHeader icon={LayoutDashboard} title="Platform console"
         subtitle="Every organisation on Peoplenex — onboarding, health and support access."
         actions={<Button icon={Plus} onClick={() => setCreating(true)}>New organisation</Button>} />
 
@@ -77,7 +78,7 @@ export default function PlatformDashboardPage() {
         <StatCard label="Organisations" value={stats?.companies} icon={Building2} hint={stats ? `${stats.new_this_month} new this month` : undefined} />
         <StatCard label="Active" value={stats?.active} icon={Activity} tone="green" />
         <StatCard label="Suspended" value={stats?.suspended} icon={PauseCircle} tone="red" />
-        <StatCard label="Employees managed" value={stats?.employees?.toLocaleString()} icon={Users} tone="purple" />
+        <StatCard label="Employees managed" value={stats ? number(stats.employees) : undefined} icon={Users} tone="purple" />
       </div>
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -130,7 +131,7 @@ function CreateCompanyModal({ industries, onClose }) {
   })
 
   return (
-    <Modal size="lg" title="New organisation" subtitle="Creates the organisation, its first branch and the tenant admin login in one step."
+    <Modal size="lg" title="New organisation" subtitle="Creates the organisation, its first branch and the Company Owner login in one step."
       onClose={onClose}
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -139,7 +140,7 @@ function CreateCompanyModal({ industries, onClose }) {
       <div className="space-y-5">
         <ErrorBanner error={mutation.error} />
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Organisation</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Organisation</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name" required><Input value={form.company_name} onChange={(e) => set({ company_name: e.target.value })} placeholder="Velocity Motors Pvt Ltd" /></Field>
             <Field label="Industry" required hint="Sets starter departments, shifts, leave & pay components — all editable later.">
@@ -158,7 +159,7 @@ function CreateCompanyModal({ industries, onClose }) {
           </div>
         </div>
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Tenant admin</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Company Owner</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Full name" required><Input value={form.admin_name} onChange={(e) => set({ admin_name: e.target.value })} /></Field>
             <Field label="Email" required><Input type="email" value={form.admin_email} onChange={(e) => set({ admin_email: e.target.value })} /></Field>

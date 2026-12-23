@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { CheckCircle2, Delete, LogIn, LogOut, XCircle } from 'lucide-react'
+import { dateLabel } from '@/lib/format'
 
 /*
  * The shop punch page: opened on a shared phone or tablet at the counter. Paired once with the
@@ -100,7 +101,7 @@ function Punch({ token, info, onRevoked }) {
   const show = (r) => { setResult(r); clearTimeout(timer.current); timer.current = setTimeout(reset, r.ok ? 4000 : 5000) }
 
   const punch = async () => {
-    if (busy || !code.trim() || pin.length < 4) return
+    if (busy || !code.trim() || pin.length !== 6) return
     setBusy(true)
     try {
       const r = await kiosk.post('/kiosk/punch', { employee_code: code.trim(), pin }, { headers: { Authorization: `Kiosk ${token}` } })
@@ -131,7 +132,7 @@ function Punch({ token, info, onRevoked }) {
         </div>
         <div className="text-right">
           <p className="whitespace-nowrap text-xl font-bold tabular-nums sm:text-2xl">{now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</p>
-          <p className="text-xs text-slate-400">{now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</p>
+          <p className="text-xs text-slate-400">{dateLabel(now, { weekday: 'short', day: 'numeric', month: 'short' })}</p>
         </div>
       </header>
 
@@ -150,13 +151,13 @@ function Punch({ token, info, onRevoked }) {
               autoCapitalize="characters" placeholder="e.g. STF026" enterKeyHint="next"
               style={DARK_INPUT} className="rounded-xl border border-slate-600 px-4 py-3.5 text-center text-2xl font-semibold tracking-wider outline-none focus:border-blue-400" />
             <div className="flex justify-center gap-3 py-2" aria-label={`PIN, ${pin.length} digits`}>
-              {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
+              {Array.from({ length: 6 }, (_, i) => (
                 <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? 'bg-white' : 'bg-slate-600'}`} />
               ))}
             </div>
             <div className="grid grid-cols-3 gap-3">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map((k) => (
-                <button key={k} onClick={() => press(k)} disabled={busy || (k === 'ok' && (pin.length < 4 || !code.trim()))}
+                <button key={k} onClick={() => press(k)} disabled={busy || (k === 'ok' && (pin.length !== 6 || !code.trim()))}
                   className={`flex h-16 items-center justify-center rounded-2xl text-2xl font-semibold transition active:scale-95 disabled:opacity-40 ${
                     k === 'ok' ? 'bg-blue-600 text-lg' : k === 'del' ? 'bg-slate-800 text-slate-300' : 'bg-slate-800'}`}
                   aria-label={k === 'del' ? 'Delete' : k === 'ok' ? 'Punch' : k}>

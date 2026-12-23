@@ -29,20 +29,22 @@ export default function AdvanceRequests({ manage }) {
     if (!rows.length) return null
     return (
       <Card padded={false}>
-        <CardHeader icon={HandCoins} title={`Advance requests · ${rows.length} waiting`} subtitle="Approving records a salary advance that payroll recovers automatically." />
+        <CardHeader icon={HandCoins} title={`Advance requests · ${rows.length} waiting`} subtitle="The final approval records a salary advance that payroll recovers automatically." />
         <div className="divide-y divide-slate-100">
           {rows.map((r) => (
             <div key={r.id} className="flex flex-wrap items-center gap-4 px-5 py-3">
               <div className="min-w-0 flex-1">
-                <p className="font-medium text-slate-900">{r.employee?.name} <span className="text-xs font-normal text-slate-400">{r.employee?.employee_code}</span></p>
+                <p className="font-medium text-slate-900">{r.employee?.name} <span className="text-xs font-normal text-slate-500">{r.employee?.employee_code}</span></p>
                 <p className="text-sm text-slate-600">{money(r.amount)} · repay over {r.recover_months} month{r.recover_months === 1 ? '' : 's'} ({money(r.emi)}/month)</p>
                 {r.reason && <p className="text-xs text-slate-500">“{r.reason}”</p>}
               </div>
-              <span className="text-xs text-slate-400">{dateLabel(r.created_at)}</span>
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" icon={X} onClick={() => setDeciding({ row: r, approve: false })}>Reject</Button>
-                <Button size="sm" variant="success" icon={Check} onClick={() => setDeciding({ row: r, approve: true })}>Approve</Button>
-              </div>
+              <span className="text-xs text-slate-500">{dateLabel(r.created_at)}</span>
+              {r.can_decide ? (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" icon={X} onClick={() => setDeciding({ row: r, approve: false })}>Reject</Button>
+                  <Button size="sm" variant="success" icon={Check} onClick={() => setDeciding({ row: r, approve: true })}>Approve</Button>
+                </div>
+              ) : r.waiting_for && <span className="text-xs text-slate-500">Waiting for {r.waiting_for}</span>}
             </div>
           ))}
         </div>
@@ -68,8 +70,9 @@ export default function AdvanceRequests({ manage }) {
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-slate-900">{money(r.amount)} <span className="font-normal text-slate-500">over {r.recover_months} month{r.recover_months === 1 ? '' : 's'}</span></p>
                 {r.decision_note && <p className="text-xs text-slate-500">“{r.decision_note}”</p>}
+                {r.status === 'pending' && r.waiting_for && <p className="text-xs text-slate-500">Waiting for {r.waiting_for}</p>}
               </div>
-              <span className="text-xs text-slate-400">{dateLabel(r.created_at)}</span>
+              <span className="text-xs text-slate-500">{dateLabel(r.created_at)}</span>
               <StatusPill tone={STATUS[r.status][0]} label={STATUS[r.status][1]} />
               {r.status === 'pending' && <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate(r.id)}>Cancel</Button>}
             </div>
@@ -129,9 +132,9 @@ function DecideModal({ row, approve, onClose }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Amount (₹)"><Input type="number" min={1} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
             <Field label="Recover over (months)"><Input type="number" min={1} max={24} value={form.recover_months} onChange={(e) => setForm({ ...form, recover_months: e.target.value })} /></Field>
-            <Field label="First deduction in payroll of" className="sm:col-span-2">
+            <Field label="First deduction in payroll of" htmlFor="advance-start-month" className="sm:col-span-2">
               <div className="flex gap-2">
-                <Select value={form.start_month} onChange={(e) => setForm({ ...form, start_month: e.target.value })}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Select>
+                <Select id="advance-start-month" value={form.start_month} onChange={(e) => setForm({ ...form, start_month: e.target.value })}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Select>
                 <Input type="number" className="w-24" value={form.start_year} onChange={(e) => setForm({ ...form, start_year: e.target.value })} />
               </div>
             </Field>

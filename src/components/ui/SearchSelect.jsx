@@ -1,6 +1,6 @@
 import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { Check, ChevronDown, Loader2, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /*
@@ -38,7 +38,7 @@ const LAYOUT = /^(?:[a-z0-9]+:)*(?:w-|min-w-|max-w-|flex-|basis-|shrink|grow|col
 function splitClasses(className = '') {
   const outer = []
   const inner = []
-  for (const c of String(className).split(/s+/).filter(Boolean)) (LAYOUT.test(c) ? outer : inner).push(c)
+  for (const c of String(className).split(/\s+/).filter(Boolean)) (LAYOUT.test(c) ? outer : inner).push(c)
   return [outer.join(' '), inner.join(' ')]
 }
 
@@ -46,7 +46,7 @@ const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 export function SearchSelect({
   className, children, value, defaultValue, onChange, onBlur, name, required, disabled, ref, id,
-  searchable, placeholder, 'aria-label': ariaLabel, ...rest
+  searchable, placeholder, loading, 'aria-label': ariaLabel, ...rest
 }) {
   const options = useMemo(() => readOptions(children), [children])
   const controlled = value !== undefined
@@ -205,12 +205,14 @@ export function SearchSelect({
       </select>
       <button ref={buttonRef} type="button" id={id} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-expanded={open}
         aria-controls={open ? listId : undefined} aria-label={ariaLabel} onClick={() => (open ? close() : openList())} onKeyDown={onButtonKey}
-        className={cn('flex h-9 w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-left text-[14px] text-slate-900 shadow-xs outline-none transition-all',
-          'focus-visible:border-blue-500 focus-visible:ring-3 focus-visible:ring-blue-500/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500',
-          open && 'border-blue-500 ring-3 ring-blue-500/15', innerClass)}
+        className={cn('flex h-9 w-full items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-left text-sm text-slate-900 shadow-xs outline-none transition-all',
+          'focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500',
+          open && 'border-primary ring-3 ring-primary/25', innerClass)}
         {...rest}>
         <span className={cn('min-w-0 flex-1 truncate', isPlaceholder && 'text-slate-500')}>{label}</span>
-        <ChevronDown size={15} className={cn('shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
+        {loading
+          ? <Loader2 size={15} className="shrink-0 animate-spin text-slate-400" aria-label="Loading options" />
+          : <ChevronDown size={15} className={cn('shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />}
       </button>
 
       {open && pos && createPortal(
@@ -223,24 +225,25 @@ export function SearchSelect({
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input ref={searchRef} value={query} onChange={(e) => { setQuery(e.target.value); setActive(0) }} onKeyDown={onListKey}
                   placeholder="Search…" aria-label="Search options" aria-controls={listId}
-                  className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 pl-8 pr-2 text-[14px] text-slate-900 outline-none focus:border-blue-500 focus:bg-white" />
+                  className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 pl-8 pr-2 text-sm text-slate-900 outline-none focus:border-primary focus:bg-white" />
               </div>
             </div>
           )}
           <ul ref={listRef} id={listId} role="listbox" tabIndex={-1} onKeyDown={onListKey} style={{ maxHeight: pos.maxHeight - (showSearch ? 48 : 0) }}
             className="overflow-y-auto py-1 outline-none">
-            {filtered.length === 0 && <li className="px-3 py-2 text-[14px] text-slate-400">No matches</li>}
+            {loading && <li className="flex items-center gap-2 px-3 py-2 text-sm text-fg-subtle"><Loader2 size={14} className="animate-spin" />Loading…</li>}
+            {!loading && filtered.length === 0 && <li className="px-3 py-2 text-sm text-fg-subtle">No matches</li>}
             {filtered.map((o, i) => {
               const heading = o.group && o.group !== filtered[i - 1]?.group
               return [
-                heading && <li key={`g-${o.group}-${i}`} role="presentation" className="px-3 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-slate-400">{o.group}</li>,
+                heading && <li key={`g-${o.group}-${i}`} role="presentation" className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{o.group}</li>,
                 <li key={`${o.value}-${i}`} data-idx={i} role="option" aria-selected={o.value === current} aria-disabled={o.disabled}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(o)}
-                  className={cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[14px]', o.group && 'pl-5',
-                    o.disabled ? 'cursor-not-allowed text-slate-300' : i === active ? 'bg-blue-50 text-blue-700' : 'text-slate-700',
+                  className={cn('flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm', o.group && 'pl-5',
+                    o.disabled ? 'cursor-not-allowed text-slate-300' : i === active ? 'bg-primary-soft text-primary-hover' : 'text-slate-700',
                     o.value === '' && 'text-slate-500')}>
                   <span className="min-w-0 flex-1 truncate">{o.label || ' '}</span>
-                  {o.value === current && <Check size={14} className="shrink-0 text-blue-600" />}
+                  {o.value === current && <Check size={14} className="shrink-0 text-primary" />}
                 </li>,
               ]
             })}

@@ -39,7 +39,7 @@ export default function ResetPasswordPage() {
           <div className="relative">
             <Input id="password" type={showPw ? 'text' : 'password'} autoComplete="new-password" placeholder="••••••••" className="h-10 pr-10" {...register('password')} />
             <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? 'Hide password' : 'Show password'}
-              className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600">
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-600">
               {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>

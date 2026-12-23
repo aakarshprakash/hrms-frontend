@@ -4,6 +4,7 @@ import { CalendarCheck2, Save, Send } from 'lucide-react'
 import { notificationApi } from '@/lib/api/notifications'
 import { apiError } from '@/lib/api/axios'
 import { Button, Card, ErrorBanner, Field, Input, Toggle } from '@/components/ui/kit'
+import { dateTimeLabel } from '@/lib/format'
 
 const CHANNEL_LABEL = { in_app: 'the app (and phone notification)', email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' }
 
@@ -50,7 +51,7 @@ export default function DailySummaryCard() {
       <p className="text-xs text-slate-500">
         Goes by {channels.length ? channels.join(', ') : 'the app'}. To get it on WhatsApp, switch WhatsApp on above and tick it for
         “Daily attendance summary” under <span className="font-medium">What gets sent</span>.
-        {data.last_sent_at && <> Last sent {new Date(data.last_sent_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.</>}
+        {data.last_sent_at && <> Last sent {dateTimeLabel(new Date(data.last_sent_at))}.</>}
       </p>
       {send.data?.message && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{send.data.message}</p>}
       <ErrorBanner error={save.error ?? send.error} message={(save.error ?? send.error) ? apiError(save.error ?? send.error) : undefined} />

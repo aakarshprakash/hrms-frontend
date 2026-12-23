@@ -5,13 +5,14 @@ import { CreditCard, Check, Download, AlertTriangle, Users, Building2, Save, Che
 import { billingApi, FEATURE_LABELS, DEFAULT_CYCLES, CYCLE_NOUN } from '@/lib/api/billing'
 import { apiError } from '@/lib/api/axios'
 import { payInvoice } from '@/lib/razorpay'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import CycleToggle from '@/components/billing/CycleToggle'
 import { saveBlob } from '@/lib/api/payroll'
 import { refreshSession } from '@/lib/session'
 import { money, dateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, CardHeader, Button, StatusPill, Field, Input, ErrorBanner, Table, EmptyState, Toggle } from '@/components/ui/kit'
+import { PageHeader, Card, CardHeader, Button, StatusPill, Field, Input, ErrorBanner, Table, EmptyState, Toggle, QueryError } from '@/components/ui/kit'
 
 const STATUS = {
   trialing: ['blue', 'Free trial'], active: ['green', 'Active'], past_due: ['amber', 'Payment overdue'],
@@ -21,11 +22,12 @@ const STATUS = {
 /** The organisation's plan, usage, invoices and billing details. */
 export default function BillingPage() {
   const [params] = useSearchParams()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['billing'],
     queryFn: () => billingApi.get().then((r) => r.data.data),
   })
 
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load plan & billing" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   return (
@@ -55,6 +57,7 @@ function CurrentPlan({ data }) {
   const done = async () => { await refreshSession().catch(() => {}); qc.invalidateQueries({ queryKey: ['billing'] }) }
   const cancel = useMutation({ mutationFn: billingApi.cancel, onSuccess: done })
   const resume = useMutation({ mutationFn: billingApi.resume, onSuccess: done })
+  const [confirmCancel, setConfirmCancel] = useState(false)
 
   if (!s) {
     return <Card><p className="text-sm text-slate-600">Your organisation has every module included. No subscription is needed.</p></Card>
@@ -84,7 +87,7 @@ function CurrentPlan({ data }) {
         <div className="flex gap-2">
           {s.is_live && !s.cancel_at_period_end && s.plan?.code !== 'legacy' && (
             <Button variant="ghost" size="sm" loading={cancel.isPending}
-              onClick={() => { if (confirm('Cancel your subscription? Modules stay on until the end of the paid period.')) cancel.mutate() }}>Cancel plan</Button>
+              onClick={() => setConfirmCancel(true)}>Cancel plan</Button>
           )}
           {s.cancel_at_period_end && <Button variant="secondary" size="sm" loading={resume.isPending} onClick={() => resume.mutate()}>Keep my plan</Button>}
         </div>
@@ -113,7 +116,10 @@ function CurrentPlan({ data }) {
           </div>
         </div>
       )}
-      <ErrorBanner error={cancel.error ?? resume.error} className="mt-3" />
+      <ErrorBanner error={resume.error} className="mt-3" />
+      {confirmCancel && <ConfirmDialog danger title="Cancel your subscription?" message="Modules stay on until the end of the paid period."
+        confirmLabel="Cancel plan" cancelLabel="Keep my plan" isPending={cancel.isPending} error={cancel.error}
+        onConfirm={() => cancel.mutate(undefined, { onSuccess: () => setConfirmCancel(false) })} onCancel={() => { setConfirmCancel(false); cancel.reset() }} />}
     </Card>
   )
 }
@@ -179,7 +185,7 @@ function Usage({ icon: Icon, label, used, limit }) {
   return (
     <div className="rounded-xl bg-slate-50 p-4">
       <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-500"><Icon size={13} />{label}</p>
-      <p className="mt-1 text-2xl font-bold text-slate-900">{used}<span className="text-sm font-medium text-slate-400"> / {limit ?? '∞'}</span></p>
+      <p className="mt-1 text-2xl font-bold text-slate-900">{used}<span className="text-sm font-medium text-slate-500"> / {limit ?? '∞'}</span></p>
       {limit && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200"><div className={cn('h-full rounded-full', pct > 90 ? 'bg-rose-500' : 'bg-blue-600')} style={{ width: `${pct}%` }} /></div>}
     </div>
   )
@@ -187,7 +193,7 @@ function Usage({ icon: Icon, label, used, limit }) {
 
 function Unpaid({ data }) {
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
       <p className="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {data.unpaid.length} unpaid invoice(s)</p>
       <ul className="mt-1.5 space-y-0.5">
         {data.unpaid.map((i) => <li key={i.id}>{i.number} · {money(i.total)} · due {dateLabel(i.due_on)}</li>)}
@@ -203,6 +209,7 @@ function Plans({ data }) {
   const cycles = data.cycles?.length ? data.cycles : DEFAULT_CYCLES
   const [cycle, setCycle] = useState(current?.billing_cycle ?? 'monthly')
   const [notice, setNotice] = useState(null)
+  const [startingNow, setStartingNow] = useState(null)
   const trialing = current?.status === 'trialing'
   const refresh = async () => {
     await refreshSession().catch(() => {})
@@ -247,7 +254,7 @@ function Plans({ data }) {
                 {isCurrent && <StatusPill tone="blue" label="Current" dot={false} />}
               </div>
               <p className="mt-1 min-h-[40px] text-sm text-slate-500">{p.description}</p>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-slate-900">{money(price)}<span className="text-sm font-medium text-slate-400"> /{CYCLE_NOUN[cycle] ?? cycle}</span></p>
+              <p className="mt-3 text-3xl font-bold tracking-tight text-slate-900">{money(price)}<span className="text-sm font-medium text-slate-500"> /{CYCLE_NOUN[cycle] ?? cycle}</span></p>
               <p className="text-xs text-slate-500">
                 for your {data.usage.employees} employees · {money(p.base_price)} incl. {p.included_employees}, then {money(p.per_employee_price)}/employee · + GST
               </p>
@@ -266,7 +273,7 @@ function Plans({ data }) {
               </Button>
               {trialing && data.online_payment && (
                 <Button className="mt-2 w-full" variant="ghost" size="sm" icon={Zap} disabled={choose.isPending} loading={busy && choose.variables?.startNow}
-                  onClick={() => { if (confirm(`End your trial and start ${p.name} today? The first invoice is issued now.`)) choose.mutate({ code: p.code, startNow: true }) }}>
+                  onClick={() => setStartingNow(p)}>
                   Skip trial & pay now
                 </Button>
               )}
@@ -274,6 +281,9 @@ function Plans({ data }) {
           )
         })}
       </div>
+      {startingNow && <ConfirmDialog title={`End your trial and start ${startingNow.name} today?`} message="The first invoice is issued now."
+        confirmLabel="Start and pay now" cancelLabel="Stay on trial"
+        onConfirm={() => { choose.mutate({ code: startingNow.code, startNow: true }); setStartingNow(null) }} onCancel={() => setStartingNow(null)} />}
     </div>
   )
 }

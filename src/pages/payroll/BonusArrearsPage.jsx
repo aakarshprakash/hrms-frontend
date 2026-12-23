@@ -93,7 +93,7 @@ function Bonus({ branchId, openRuns }) {
           <ErrorBanner error={apply.error} message={apply.error ? apiError(apply.error) : undefined} className="m-4" />
           <Table rows={data.rows} rowKey="employee_id" empty={<EmptyState icon={Gift} title="No payslips in this year" description="Bonus is worked out from processed payroll runs." />}
             columns={[
-              { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-400">{r.employee_code}</p></div> },
+              { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-500">{r.employee_code}</p></div> },
               { key: 'months', label: 'Months', align: 'right' },
               { key: 'payable_days', label: 'Days paid', align: 'right' },
               { key: 'avg_monthly_salary', label: 'Avg salary/mo', align: 'right', render: (r) => money(r.avg_monthly_salary) },
@@ -145,7 +145,7 @@ function Arrears({ openRuns }) {
           <ErrorBanner error={apply.error} message={apply.error ? apiError(apply.error) : undefined} className="m-4" />
           <Table rows={data.rows} rowKey="employee_id" empty={<EmptyState icon={History} title="No differences" description="Pay in these months already matches the current salary structure." />}
             columns={[
-              { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-400">{r.employee_code}</p></div> },
+              { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-500">{r.employee_code}</p></div> },
               { key: 'month_labels', label: 'Months', render: (r) => <span className="text-xs">{r.month_labels}</span> },
               { key: 'paid', label: 'Paid', align: 'right', render: (r) => money(r.paid) },
               { key: 'due', label: 'Due now', align: 'right', render: (r) => money(r.due) },

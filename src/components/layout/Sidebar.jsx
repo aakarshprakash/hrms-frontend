@@ -1,14 +1,13 @@
 import { useState, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy, Settings } from 'lucide-react'
 import { approvalApi } from '@/lib/api/leaves'
 import { cn } from '@/lib/utils'
 import { useRole } from '@/hooks/useRole'
 import { useAuthStore } from '@/store/authStore'
-import { SECTIONS, PLATFORM_SECTION, isAllowed } from '@/lib/navigation'
+import { SECTIONS, PLATFORM_SECTION, isAllowed, isSettingsPath, settingsNavFor } from '@/lib/navigation'
 import { Avatar } from '@/components/ui/kit'
-import logoFull from '@/assets/brand/logo-full.png'
 import icon from '@/assets/brand/icon.png'
 import { TrialCard } from './TrialCountdown'
 
@@ -28,13 +27,15 @@ function NavBadge({ kind, compact }) {
   const count = data?.total ?? 0
   if (!count) return null
   return compact
-    ? <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white" />
-    : <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-px text-[11px] font-bold text-white">{count > 99 ? '99+' : count}</span>
+    ? <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-blue-400 ring-2 ring-[#0A2463]" />
+    : <span className="num ml-auto min-w-6 rounded-full bg-blue-500 px-2 py-px text-center text-xs font-semibold text-white">{count > 99 ? '99+' : count}</span>
 }
 
-const itemBase = 'group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[14px] font-medium transition-colors'
-const itemIdle = 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-const itemActive = 'bg-blue-50 text-blue-700 before:absolute before:-left-3 before:top-2 before:bottom-2 before:w-[3px] before:rounded-r-full before:bg-blue-600'
+// Royal-blue panel; the current page is the one bright primary-blue pill in it.
+const itemBase = 'group relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors'
+const itemIdle = 'text-blue-50/90 hover:bg-white/[0.07] hover:text-white'
+const itemActive = 'bg-primary text-white shadow-lg shadow-blue-950/40'
+const iconIdle = 'text-blue-100/80 group-hover:text-white'
 
 /** Collapsed sidebar: a group's pages open in a panel beside the icon. */
 function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave }) {
@@ -43,11 +44,11 @@ function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave }) {
   return (
     <div onMouseEnter={onEnter} onMouseLeave={onLeave} style={{ top, left: anchor.right + 6 }}
       className="fixed z-50 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10">
-      <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{item.label}</p>
+      <p className="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-subtle">{item.label}</p>
       {children.map((child) => (
         <NavLink key={child.to + child.label} to={child.to} end onClick={onNavigate}
-          className={({ isActive }) => cn('flex h-8 items-center rounded-md px-2.5 text-[14px] transition-colors',
-            isActive ? 'bg-blue-50 font-medium text-blue-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}>
+          className={({ isActive }) => cn('flex h-8 items-center rounded-md px-2.5 text-sm transition-colors',
+            isActive ? 'bg-primary-soft font-medium text-primary-hover' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}>
           {child.label}
         </NavLink>
       ))}
@@ -57,7 +58,7 @@ function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave }) {
 
 function NavGroup({ item, open, allowed, onNavigate }) {
   const location = useLocation()
-  const isActive = matchesPrefix(location.pathname, item.prefix)
+  const isActive = matchesPrefix(location.pathname, item.prefix) && !isSettingsPath(location.pathname)
   const [expanded, setExpanded] = useState(isActive)
   const [anchor, setAnchor] = useState(null)
   const hideTimer = useRef(null)
@@ -75,25 +76,26 @@ function NavGroup({ item, open, allowed, onNavigate }) {
         onClick={(e) => (open ? setExpanded((x) => !x) : show(e))}
         onMouseEnter={show} onMouseLeave={hide}
         aria-expanded={open ? expanded : !!anchor}
-        className={cn(itemBase, 'w-full', isActive ? 'text-slate-900' : itemIdle, !open && 'justify-center px-0', !open && isActive && 'bg-blue-50')}>
-        <Icon size={18} className={cn('shrink-0', isActive ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600')} />
+        className={cn(itemBase, 'w-full', isActive ? 'text-white hover:bg-white/[0.06]' : itemIdle, !open && 'justify-center px-0', !open && isActive && itemActive)}>
+        <Icon size={18} className={cn('shrink-0', isActive ? (open ? 'text-blue-400' : 'text-white') : iconIdle)} />
         {open && (
           <>
             <span className="flex-1 truncate text-left">{item.label}</span>
-            <ChevronDown size={15} className={cn('text-slate-400 transition-transform duration-200', !expanded && '-rotate-90')} />
+            <ChevronDown size={15} className={cn('text-slate-500 transition-transform duration-200', !expanded && '-rotate-90')} />
           </>
         )}
       </button>
       {open && (
         <div className={cn('grid transition-[grid-template-rows] duration-200 ease-out', expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
           <div className="overflow-hidden">
-            <div className="ml-[21px] mt-0.5 space-y-px border-l border-slate-200 py-0.5 pl-3">
+            {/* A group's pages sit in a soft tinted panel; the current one is filled, with a bar at the panel's edge. */}
+            <div className="ml-9 mt-1 space-y-px rounded-xl bg-white/[0.06] p-1">
               {children.map((child) => (
                 <NavLink key={child.to + child.label} to={child.to} end onClick={onNavigate}
                   className={({ isActive: a }) => cn(
-                    'relative flex h-8 items-center rounded-md px-2.5 text-[14px] transition-colors',
-                    a ? 'bg-blue-50 font-medium text-blue-700 before:absolute before:-left-[13px] before:top-1.5 before:bottom-1.5 before:w-0.5 before:rounded-full before:bg-blue-600'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    'relative flex h-8 items-center rounded-lg px-3 text-sm transition-colors',
+                    a ? 'bg-blue-600/70 font-medium text-white before:absolute before:-left-1 before:top-1 before:bottom-1 before:w-[3px] before:rounded-full before:bg-blue-400'
+                      : 'text-blue-100/75 hover:bg-white/[0.06] hover:text-white'
                   )}>
                   {child.label}
                 </NavLink>
@@ -111,7 +113,7 @@ function NavGroup({ item, open, allowed, onNavigate }) {
 function Tip({ label, show }) {
   if (!show) return null
   return (
-    <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[12px] font-medium text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+    <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
       {label}
     </span>
   )
@@ -125,40 +127,53 @@ export default function Sidebar({ open, onToggle }) {
   const allowed = (item) => isAllowed(item, { can, hasFeature })
 
   const closeOnMobile = () => { if (window.innerWidth < 1024 && open) onToggle() }
+  const { pathname } = useLocation()
+  // One Settings entry, pinned at the bottom: opens the first settings page this user may reach.
+  const firstSetting = settingsNavFor({ can, hasFeature })[0]?.items[0]
+  const inSettings = isSettingsPath(pathname)
 
   // The platform operator outside support mode only has the platform console.
   const sections = isPlatformAdmin && !inSupportMode ? [PLATFORM_SECTION] : [...(isPlatformAdmin ? [PLATFORM_SECTION] : []), ...SECTIONS]
-  const roleLabel = user?.is_platform_admin ? 'Platform admin' : user?.is_tenant_admin ? 'Organisation admin' : user?.roles?.[0]?.replace(/_/g, ' ')
+  const roleLabel = user?.is_platform_admin ? 'Platform admin' : user?.is_tenant_admin ? 'Company Owner' : (user?.role_label ?? user?.roles?.[0]?.replace(/_/g, ' '))
 
   return (
     <>
       {open && <div className="fixed inset-0 z-20 bg-slate-900/40 lg:hidden" onClick={onToggle} />}
 
       <aside className={cn(
-        'fixed inset-y-0 left-0 z-30 flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ease-out',
+        'fixed inset-y-0 left-0 z-30 flex flex-col bg-gradient-to-b from-[#0B2E78] via-[#0A2463] to-[#07194A] transition-[width] duration-200 ease-out',
         open ? 'w-[256px]' : 'w-0 overflow-hidden lg:w-[72px] lg:overflow-visible',
         'lg:relative lg:flex'
       )}>
-        <div className={cn('flex h-16 shrink-0 items-center border-b border-slate-100', open ? 'justify-between pl-4 pr-3' : 'justify-center')}>
+        <div className={cn('flex h-16 shrink-0 items-center border-b border-white/10', open ? 'justify-between pl-4 pr-3' : 'justify-center')}>
           {open
-            ? <img src={logoFull} alt="PeopleNex" className="h-11 w-auto" />
+            ? (
+              // Brand mark + wordmark in type, so it reads on the blue panel (the white PNG has a light frame).
+              <div className="flex items-center gap-2.5">
+                <img src={icon} alt="" className="h-9 w-9 object-contain" />
+                <div className="leading-none">
+                  <p className="text-xl font-bold tracking-tight text-white">People<span className="text-blue-400">Nex</span></p>
+                  <p className="mt-1 text-2xs text-blue-100/70">HRMS · Workforce Management</p>
+                </div>
+              </div>
+            )
             : <button onClick={onToggle} aria-label="Expand sidebar"><img src={icon} alt="PeopleNex" className="h-9 w-9 object-contain" /></button>}
           {open && (
             <button onClick={onToggle} aria-label="Collapse sidebar"
-              className="hidden rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:flex">
+              className="hidden rounded-md p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:flex">
               <ChevronsLeft size={16} />
             </button>
           )}
         </div>
 
         {open && company && (
-          <div className="mx-3 mt-3 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+          <div className="mx-3 mt-3 flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.07] px-2.5 py-2">
             {company.logo_url
               ? <img src={company.logo_url} alt="" className="h-9 w-9 rounded-lg object-cover" />
-              : <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-[12px] font-bold text-white">{company.name.slice(0, 2).toUpperCase()}</div>}
+              : <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold text-on-primary">{company.name.slice(0, 2).toUpperCase()}</div>}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] font-semibold text-slate-900">{company.name}</p>
-              <p className="truncate text-[12px] capitalize text-slate-500">
+              <p className="truncate text-sm font-semibold text-white">{company.name}</p>
+              <p className="truncate text-xs capitalize text-slate-400">
                 {company.industry?.replace(/_/g, ' ')}{subscription?.plan_name ? ` · ${subscription.plan_name}` : ''}
               </p>
             </div>
@@ -174,9 +189,9 @@ export default function Sidebar({ open, onToggle }) {
             return (
               <div key={section.label ?? i} className={cn(i > 0 && 'mt-5')}>
                 {section.label && open && (
-                  <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{section.label}</p>
+                  <p className="mb-1.5 flex items-center gap-3 px-3 text-xs font-semibold text-blue-300 after:h-px after:flex-1 after:bg-blue-300/20">{section.label}</p>
                 )}
-                {section.label && !open && i > 0 && <div className="mx-auto mb-3 h-px w-7 bg-slate-200" />}
+                {section.label && !open && i > 0 && <div className="mx-auto mb-3 h-px w-7 bg-white/10" />}
                 <div className="space-y-0.5">
                   {items.map((item) => {
                     if (item.group) return <NavGroup key={item.label} item={item} open={open} allowed={allowed} onNavigate={closeOnMobile} />
@@ -184,10 +199,10 @@ export default function Sidebar({ open, onToggle }) {
                     return (
                       <NavLink key={item.to + item.label} to={item.to} end={item.exact !== false} onClick={closeOnMobile}
                         aria-label={!open ? item.label : undefined}
-                        className={({ isActive }) => cn(itemBase, isActive ? itemActive : itemIdle, !open && 'justify-center px-0 before:hidden')}>
+                        className={({ isActive }) => cn(itemBase, isActive ? itemActive : itemIdle, !open && 'justify-center px-0')}>
                         {({ isActive }) => (
                           <>
-                            <Icon size={18} className={cn('shrink-0', isActive ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600')} />
+                            <Icon size={18} className={cn('shrink-0', isActive ? 'text-white' : iconIdle)} />
                             {open && <span className="truncate">{item.label}</span>}
                             {item.badge && <NavBadge kind={item.badge} compact={!open} />}
                             <Tip label={item.label} show={!open} />
@@ -202,26 +217,37 @@ export default function Sidebar({ open, onToggle }) {
           })}
         </nav>
 
-        <div className={cn('shrink-0 border-t border-slate-100', open ? 'p-3' : 'flex flex-col items-center gap-2 py-3')}>
+        {firstSetting && !(isPlatformAdmin && !inSupportMode) && (
+          <div className={cn('shrink-0 border-t border-white/10 py-2', open ? 'px-3' : 'px-2.5')}>
+            <NavLink to={firstSetting.to} onClick={closeOnMobile} aria-label={!open ? 'Settings' : undefined}
+              className={cn(itemBase, inSettings ? itemActive : itemIdle, !open && 'justify-center px-0')}>
+              <Settings size={18} className={cn('shrink-0', inSettings ? 'text-white' : iconIdle)} />
+              {open && <span className="truncate">Settings</span>}
+              <Tip label="Settings" show={!open} />
+            </NavLink>
+          </div>
+        )}
+
+        <div className={cn('shrink-0 border-t border-white/10', open ? 'p-3' : 'flex flex-col items-center gap-2 py-3')}>
           {open ? (
             <>
               <div className="flex items-center gap-2.5 rounded-xl px-1.5 py-1.5">
                 <Avatar name={user?.name} size="md" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-semibold text-slate-900">{user?.name}</p>
-                  <p className="truncate text-[12px] capitalize text-slate-500">{roleLabel ?? user?.email}</p>
+                  <p className="truncate text-sm font-semibold text-white">{user?.name}</p>
+                  <p className="truncate text-xs capitalize text-slate-400">{roleLabel ?? user?.email}</p>
                 </div>
                 <a href="mailto:support@peoplenex.online" title="Help & support"
-                  className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+                  className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white">
                   <LifeBuoy size={17} />
                 </a>
               </div>
-              <p className="mt-1 px-1.5 text-[11px] text-slate-400">PeopleNex HRMS · by Sysnac</p>
+              <p className="mt-1 px-1.5 text-2xs text-slate-400">PeopleNex HRMS · by Sysnac</p>
             </>
           ) : (
             <>
               <Avatar name={user?.name} size="sm" />
-              <button onClick={onToggle} aria-label="Expand sidebar" className="hidden rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:flex">
+              <button onClick={onToggle} aria-label="Expand sidebar" className="hidden rounded-md p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:flex">
                 <ChevronsRight size={16} />
               </button>
             </>

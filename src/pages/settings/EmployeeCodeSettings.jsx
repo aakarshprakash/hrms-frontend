@@ -58,7 +58,7 @@ function CodeForm({ initial, editable }) {
             <Input type="number" min={1} value={form.start} onChange={(e) => set({ start: e.target.value })} />
           </Field>
           <Field label={dirty ? 'Format' : 'Next code'}>
-            <div className="flex h-9 items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 font-mono text-[14px] font-semibold text-slate-800">
+            <div className="flex h-9 items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 font-mono text-sm font-semibold text-slate-800">
               {dirty ? preview(form) : initial.next}
             </div>
           </Field>

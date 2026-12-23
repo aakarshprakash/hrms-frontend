@@ -5,7 +5,7 @@ import { shiftApi } from '@/lib/api/shifts'
 import { branchApi, departmentApi } from '@/lib/api/departments'
 import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
-import { WEEKDAYS } from '@/lib/format'
+import { WEEKDAYS, dateLabel, todayISO, clock12 } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Modal, Select, Tabs, Toggle, ErrorBanner, EmptyState } from '@/components/ui/kit'
 import { cn } from '@/lib/utils'
@@ -39,7 +39,7 @@ export default function RosterPage() {
   const activeBranchId = useAuthStore((s) => s.activeBranchId)
   const [branchId, setBranchId] = useState(activeBranchId ?? '')
   const [departmentId, setDepartmentId] = useState('')
-  const [start, setStart] = useState(mondayOf(isoDate(new Date())))
+  const [start, setStart] = useState(mondayOf(todayISO()))
   const [span, setSpan] = useState('7')
   const [brush, setBrush] = useState(null) // {shift_id} | {is_off: true} | {clear: true}
   const [pending, setPending] = useState({}) // "empId|date" -> entry
@@ -61,7 +61,7 @@ export default function RosterPage() {
   })
 
   const shiftsById = useMemo(() => Object.fromEntries((data?.shifts ?? []).map((s) => [s.id, s])), [data])
-  const today = isoDate(new Date())
+  const today = todayISO()
 
   const save = useMutation({
     mutationFn: () => shiftApi.saveRoster({ branch_id: bid, entries: Object.values(pending) }),
@@ -118,7 +118,7 @@ export default function RosterPage() {
           <Button variant="secondary" size="sm" onClick={() => setStart(mondayOf(today))}>This week</Button>
           <Button variant="secondary" size="sm" onClick={() => setStart(addDays(start, Number(span)))} aria-label="Next"><ChevronRight size={14} /></Button>
           <span className="ml-2 text-sm font-medium text-slate-700">
-            {new Date(`${start}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – {new Date(`${to}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+            {dateLabel(new Date(`${start}T00:00:00`), { day: 'numeric', month: 'short' })} – {dateLabel(new Date(`${to}T00:00:00`), { day: 'numeric', month: 'short', year: 'numeric' })}
           </span>
           <Tabs className="ml-2" value={span} onChange={setSpan} tabs={[{ key: '7', label: 'Week' }, { key: '14', label: '2 weeks' }]} />
         </div>
@@ -133,13 +133,13 @@ export default function RosterPage() {
 
       {editable && (
         <Card className="mb-4 flex flex-wrap items-center gap-2 py-3">
-          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Brush</span>
+          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Brush</span>
           {(data?.shifts ?? []).filter((s) => s.is_active !== false).map((s) => (
             <button key={s.id} type="button" onClick={() => setBrush({ shift_id: s.id })}
               className={cn('flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium',
                 brush?.shift_id === s.id ? 'border-slate-800 ring-2 ring-slate-800/10' : 'border-slate-200')}>
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color ?? '#64748b' }} />
-              {s.name} <span className="text-slate-400">{s.start_time.slice(0, 5)}–{s.end_time.slice(0, 5)}</span>
+              {s.name} <span className="text-slate-500">{clock12(s.start_time)} – {clock12(s.end_time)}</span>
             </button>
           ))}
           <button type="button" onClick={() => setBrush({ is_off: true })}
@@ -150,7 +150,7 @@ export default function RosterPage() {
             className={cn('flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium', brush?.clear ? 'border-slate-800 ring-2 ring-slate-800/10' : 'border-slate-200')}>
             <Eraser size={12} /> Reset to default
           </button>
-          <span className="ml-auto text-xs text-slate-400">{brush ? 'Click cells to apply, then Save.' : 'Pick a brush to edit the roster.'}</span>
+          <span className="ml-auto text-xs text-slate-500">{brush ? 'Click cells to apply, then Save.' : 'Pick a brush to edit the roster.'}</span>
         </Card>
       )}
 
@@ -164,12 +164,12 @@ export default function RosterPage() {
             <table className="w-full border-separate border-spacing-0 text-xs">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 min-w-[200px] border-b border-slate-100 bg-white px-4 py-2 text-left text-[12px] font-semibold uppercase tracking-wide text-slate-500">Employee</th>
+                  <th className="sticky left-0 z-10 min-w-[200px] border-b border-slate-100 bg-white px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Employee</th>
                   {data.days.map((d) => {
                     const dt = new Date(`${d}T00:00:00`)
                     return (
                       <th key={d} className={cn('min-w-[88px] border-b border-slate-100 px-1 py-2 text-center font-semibold', d === today ? 'text-blue-600' : 'text-slate-500')}>
-                        <div className="text-[11px] uppercase">{WEEKDAYS[dt.getDay()]}</div>
+                        <div className="text-2xs uppercase">{WEEKDAYS[dt.getDay()]}</div>
                         <div className="text-sm">{dt.getDate()}</div>
                       </th>
                     )
@@ -182,7 +182,7 @@ export default function RosterPage() {
                     <td className="sticky left-0 z-10 border-b border-slate-50 bg-white px-4 py-2 group-hover:bg-slate-50">
                       <button type="button" className="text-left" onClick={() => editable && setWeeklyOffFor(row.employee)}>
                         <p className="font-medium text-slate-800">{row.employee.name}</p>
-                        <p className="text-[12px] text-slate-400">
+                        <p className="text-xs text-slate-500">
                           {row.employee.designation ?? row.employee.department}
                           {' · off '}{row.employee.weekly_off_days ? row.employee.weekly_off_days.map((d) => WEEKDAYS[d]).join('/') || 'none' : 'branch default'}
                         </p>
@@ -194,7 +194,7 @@ export default function RosterPage() {
                       return (
                         <td key={d} className="border-b border-slate-50 p-1 group-hover:bg-slate-50/60">
                           <button type="button" title={v.title} onClick={() => paint(row.employee.id, d)}
-                            className={cn('relative flex h-10 w-full items-center justify-center rounded-lg border px-1 text-[12px] font-medium transition-all',
+                            className={cn('relative flex h-10 w-full items-center justify-center rounded-lg border px-1 text-xs font-medium transition-all',
                               v.style ?? 'border-transparent text-white',
                               v.pending && 'ring-2 ring-blue-500 ring-offset-1',
                               v.rostered && 'border-slate-800/30',
@@ -213,7 +213,7 @@ export default function RosterPage() {
           </div>
         )}
       </Card>
-      <p className="mt-2 text-xs text-slate-400">Solid-bordered cells are rostered for that day; others come from the employee's shift assignment or the branch default. Dots show the attendance outcome for past days.</p>
+      <p className="mt-2 text-xs text-slate-500">Solid-bordered cells are rostered for that day; others come from the employee's shift assignment or the branch default. Dots show the attendance outcome for past days.</p>
 
       {weeklyOffFor && <WeeklyOffModal employee={weeklyOffFor} onClose={() => setWeeklyOffFor(null)} onSaved={() => qc.invalidateQueries({ queryKey: ['roster-grid'] })} />}
     </div>

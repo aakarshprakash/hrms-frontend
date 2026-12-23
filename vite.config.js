@@ -59,6 +59,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        // No /api/ rule: API responses carry payslips and personal data and must never sit in Cache Storage.
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -67,11 +68,6 @@ export default defineConfig({
               cacheName: 'google-fonts-cache',
               expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
             },
-          },
-          {
-            urlPattern: /\/api\/(?!attendance\/(check-in|check-out)).*/i,
-            handler: 'NetworkFirst',
-            options: { cacheName: 'api-cache', networkTimeoutSeconds: 10 },
           },
         ],
       },
@@ -86,7 +82,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8001',
+        // 127.0.0.1, not localhost: on Windows localhost tries IPv6 ::1 first, adding ~200 ms to every proxied call.
+        target: 'http://127.0.0.1:8001',
         changeOrigin: true,
       },
     },

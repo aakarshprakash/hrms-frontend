@@ -7,7 +7,9 @@ import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { PageHeader, Card, CardHeader, Button, IconButton, Modal, Field, Input, Select, Toggle, EmptyState, ErrorBanner } from '@/components/ui/kit'
+import { dateLabel } from '@/lib/format'
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -77,6 +79,7 @@ export default function HolidayPage() {
   const todayKey = now.toLocaleDateString('en-CA')
   const [cursor, setCursor] = useState({ year: now.getFullYear(), month: now.getMonth() })
   const [editing, setEditing] = useState(null) // null | 'new' | holiday
+  const [deleting, setDeleting] = useState(null)
   const [filterBranch, setFilterBranch] = useState(activeBranch?.id ?? '')
   const { year, month } = cursor
 
@@ -105,14 +108,14 @@ export default function HolidayPage() {
   const updateMut = useMutation({ mutationFn: ({ id, ...d }) => holidayApi.update(id, d), onSuccess: done })
   const deleteMut = useMutation({
     mutationFn: (id) => holidayApi.remove(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['holidays'] }),
+    onSuccess: () => { setDeleting(null); qc.invalidateQueries({ queryKey: ['holidays'] }) },
   })
 
   const cells = buildCalendar(year, month, inMonth)
-  const monthName = new Date(year, month, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthName = dateLabel(new Date(year, month, 1), { month: 'long', year: 'numeric' })
   const upcoming = holidays.filter((h) => dayKey(h) >= todayKey)
   const branchName = (id) => branches.find((b) => b.id === id)?.name
-  const remove = (h) => { if (confirm(`Delete "${h.name}"?`)) deleteMut.mutate(h.id) }
+  const remove = (h) => setDeleting(h)
 
   return (
     <div>
@@ -132,7 +135,7 @@ export default function HolidayPage() {
         <Card padded={false} className="lg:col-span-2">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
             <div>
-              <p className="text-[16px] font-semibold text-slate-900">{monthName}</p>
+              <p className="text-base font-semibold text-slate-900">{monthName}</p>
               <p className="text-xs text-slate-500">{inMonth.length ? `${inMonth.length} holiday${inMonth.length === 1 ? '' : 's'} this month` : 'No holidays this month'}</p>
             </div>
             <div className="flex gap-1">
@@ -145,7 +148,7 @@ export default function HolidayPage() {
           {isLoading ? <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div> : (
             <div className="p-4">
               <div className="mb-2 grid grid-cols-7 gap-1.5">
-                {DAY_NAMES.map((d) => <div key={d} className="text-center text-[12px] font-semibold uppercase tracking-wider text-slate-400">{d}</div>)}
+                {DAY_NAMES.map((d) => <div key={d} className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">{d}</div>)}
               </div>
               <div className="grid grid-cols-7 gap-1.5">
                 {cells.map((c, i) => {
@@ -156,21 +159,23 @@ export default function HolidayPage() {
                   return (
                     <div key={c.date} title={c.holiday?.name}
                       onClick={clickable ? () => setEditing(c.holiday) : undefined}
+                      {...(clickable && { role: 'button', tabIndex: 0, 'aria-label': `Edit ${c.holiday.name}`,
+                        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditing(c.holiday) } } })}
                       className={cn('relative flex min-h-[76px] flex-col rounded-lg p-2 ring-1 ring-inset transition-colors',
                         c.holiday ? 'bg-rose-50 ring-rose-200' : weekend ? 'bg-slate-50 ring-slate-100' : 'bg-white ring-slate-100',
                         clickable && 'cursor-pointer hover:bg-rose-100',
                         today && 'ring-2 ring-blue-500')}>
-                      <span className={cn('text-[14px] font-semibold',
-                        today ? 'text-blue-700' : c.holiday ? 'text-rose-700' : weekend ? 'text-slate-400' : 'text-slate-700')}>{c.day}</span>
+                      <span className={cn('text-sm font-semibold',
+                        today ? 'text-blue-700' : c.holiday ? 'text-rose-700' : weekend ? 'text-slate-500' : 'text-slate-700')}>{c.day}</span>
                       {c.holiday && (
-                        <span className="mt-auto line-clamp-2 text-[10.5px] font-medium leading-tight text-rose-700">{c.holiday.name}</span>
+                        <span className="mt-auto line-clamp-2 text-2xs font-medium leading-tight text-rose-700">{c.holiday.name}</span>
                       )}
                       {c.holiday?.recurring && <Repeat size={10} className="absolute right-1.5 top-2 text-rose-400" />}
                     </div>
                   )
                 })}
               </div>
-              <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-slate-500">
+              <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-500">
                 <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-rose-50 ring-1 ring-inset ring-rose-200" />Holiday{canManageEmployees && ' (click to edit)'}</span>
                 <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-slate-50 ring-1 ring-inset ring-slate-200" />Weekend</span>
                 <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded ring-2 ring-blue-500" />Today</span>
@@ -184,7 +189,7 @@ export default function HolidayPage() {
           <Card padded={false}>
             <CardHeader icon={PartyPopper} title="Coming up" subtitle={year === now.getFullYear() ? 'Next holidays' : `From ${year}`} />
             {upcoming.length === 0 ? (
-              <p className="px-5 py-8 text-center text-[14px] text-slate-400">No more holidays in {year}.</p>
+              <p className="px-5 py-8 text-center text-sm text-slate-500">No more holidays in {year}.</p>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {upcoming.slice(0, 5).map((h) => {
@@ -192,12 +197,12 @@ export default function HolidayPage() {
                   return (
                     <li key={h.id} className="flex items-center gap-3 px-5 py-3">
                       <div className="flex w-11 shrink-0 flex-col items-center rounded-lg bg-rose-50 py-1 ring-1 ring-inset ring-rose-100">
-                        <span className="text-[11px] font-semibold uppercase text-rose-500">{d.toLocaleDateString('en-IN', { month: 'short' })}</span>
+                        <span className="text-2xs font-semibold uppercase text-rose-500">{dateLabel(d, { month: 'short' })}</span>
                         <span className="text-base font-semibold leading-5 text-rose-700">{d.getDate()}</span>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] font-medium text-slate-900">{h.name}</p>
-                        <p className="text-xs text-slate-500">{d.toLocaleDateString('en-IN', { weekday: 'long' })}{h.recurring && ' · yearly'}</p>
+                        <p className="truncate text-sm font-medium text-slate-900">{h.name}</p>
+                        <p className="text-xs text-slate-500">{dateLabel(d, { weekday: 'long' })}{h.recurring && ' · yearly'}</p>
                       </div>
                     </li>
                   )
@@ -218,11 +223,11 @@ export default function HolidayPage() {
                   return (
                     <li key={h.id} className="group flex items-center gap-3 px-5 py-2.5">
                       <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-1.5 truncate text-[14px] font-medium text-slate-800">
+                        <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-800">
                           {h.name}{h.recurring && <Repeat size={11} className="shrink-0 text-slate-400" />}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+                          {dateLabel(d, { weekday: 'short', day: 'numeric', month: 'short' })}
                           {!filterBranch && branchName(h.branch_id) && ` · ${branchName(h.branch_id)}`}
                         </p>
                       </div>
@@ -252,6 +257,9 @@ export default function HolidayPage() {
           onClose={() => { setEditing(null); createMut.reset(); updateMut.reset() }}
         />
       )}
+      {deleting && <ConfirmDialog danger title={`Delete “${deleting.name}”?`} message="It is removed from the holiday calendar for everyone it applies to."
+        confirmLabel="Delete" isPending={deleteMut.isPending} error={deleteMut.error}
+        onConfirm={() => deleteMut.mutate(deleting.id)} onCancel={() => { setDeleting(null); deleteMut.reset() }} />}
     </div>
   )
 }

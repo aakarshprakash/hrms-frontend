@@ -5,8 +5,9 @@ import { shiftApi } from '@/lib/api/shifts'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Tabs, Modal, Field, Input, Select, StatusPill, EmptyState, ErrorBanner, Avatar } from '@/components/ui/kit'
+import { dateLabel } from '@/lib/format'
 
-const fmt = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+const fmt = (d) => dateLabel(new Date(d + 'T00:00:00'), { weekday: 'short', day: 'numeric', month: 'short' })
 const name = (e) => (e ? `${e.first_name} ${e.last_name ?? ''}`.trim() : '—')
 
 function stage(s) {
@@ -94,9 +95,9 @@ function SwapCard({ swap, myEmployeeId }) {
             <Avatar name={name(swap.target_employee)} className="ring-2 ring-white" />
           </div>
           <div>
-            <p className="font-semibold text-slate-900">{name(swap.requester)} <span className="text-slate-400">↔</span> {name(swap.target_employee)}</p>
+            <p className="font-semibold text-slate-900">{name(swap.requester)} <span className="text-slate-500">↔</span> {name(swap.target_employee)}</p>
             <p className="text-sm text-slate-600">{describe}</p>
-            {swap.reason && <p className="text-xs text-slate-400">“{swap.reason}”</p>}
+            {swap.reason && <p className="text-xs text-slate-500">“{swap.reason}”</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

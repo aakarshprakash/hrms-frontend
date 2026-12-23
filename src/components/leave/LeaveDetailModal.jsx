@@ -4,11 +4,11 @@ import { Check, Clock3, Download, Send, X, XCircle, Ban } from 'lucide-react'
 import { leaveApi } from '@/lib/api/leaves'
 import { saveBlob } from '@/lib/api/payroll'
 import { useRole } from '@/hooks/useRole'
-import { dateLabel } from '@/lib/format'
+import { dateLabel, dateTimeLabel } from '@/lib/format'
 import { dayCount, leaveRange, lowerLabel, SESSION_LABELS } from '@/lib/leave'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { Modal, Button, Textarea, StatusPill, ErrorBanner, Avatar } from '@/components/ui/kit'
+import { Modal, Button, Textarea, StatusPill, ErrorBanner, Avatar, QueryError } from '@/components/ui/kit'
 import { LeaveTypeChip } from './BalanceCards'
 
 const UPCOMING = ['bg-white text-slate-300 ring-2 ring-slate-200', Clock3]
@@ -25,7 +25,7 @@ export function LeaveDetailModal({ leaveId, onClose }) {
   const [mode, setMode] = useState(null) // approve | reject | cancel
   const [note, setNote] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['leave', leaveId],
     queryFn: () => leaveApi.get(leaveId).then((r) => r.data),
   })
@@ -72,7 +72,9 @@ export function LeaveDetailModal({ leaveId, onClose }) {
 
   return (
     <Modal size="lg" onClose={onClose} title="Leave request" subtitle={leave ? `#${leave.id} · applied ${dateLabel(leave.created_at)}` : undefined} footer={footer || undefined}>
-      {isLoading || !leave ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : (
+      {error && !leave ? (
+        <QueryError title="Couldn’t load this request" onRetry={refetch} retrying={isFetching} error={error} />
+      ) : isLoading || !leave ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : (
         <div className="space-y-5">
           {!own && (
             <div className="flex items-center gap-3">
@@ -90,24 +92,24 @@ export function LeaveDetailModal({ leaveId, onClose }) {
 
           <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Type</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Type</p>
               <LeaveTypeChip type={leave.leave_type} className="mt-1" />
               {leave.leave_type && !leave.leave_type.paid && <p className="mt-0.5 text-xs text-rose-600">Unpaid</p>}
             </div>
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Dates</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Dates</p>
               <p className="mt-1 text-sm font-medium text-slate-800">{leaveRange(leave, { year: true })}</p>
               <p className="text-xs text-slate-500">{dayCount(leave.days)}{leave.half_day_session && ` · ${SESSION_LABELS[leave.half_day_session]}`}</p>
             </div>
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Status</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</p>
               <StatusPill status={leave.status} className="mt-1.5" />
             </div>
           </div>
 
           {leave.reason && (
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Reason</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reason</p>
               <p className="mt-1 whitespace-pre-line text-sm text-slate-700">{leave.reason}</p>
             </div>
           )}
@@ -117,12 +119,12 @@ export function LeaveDetailModal({ leaveId, onClose }) {
           )}
 
           <div>
-            <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-400">Approval trail</p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Approval trail</p>
             <ol className="relative space-y-4 border-l border-slate-200 pl-6">
               <li className="relative">
                 <span className="absolute -left-[34px] flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-white"><Send size={12} /></span>
                 <p className="text-sm font-medium text-slate-800">{leave.recorder ? `Recorded by ${leave.recorder.name}` : 'Submitted'}</p>
-                <p className="text-xs text-slate-500">{new Date(leave.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+                <p className="text-xs text-slate-500">{dateTimeLabel(new Date(leave.created_at))}</p>
               </li>
               {timeline.map((step) => {
                 const current = step.status === 'pending' && step.step === firstPending
@@ -138,7 +140,7 @@ export function LeaveDetailModal({ leaveId, onClose }) {
                     </p>
                     <p className="text-xs text-slate-500">
                       {timeline.length > 1 && `Step ${step.step} · ${step.waiting_for}`}
-                      {step.acted_at && `${timeline.length > 1 ? ' · ' : ''}${new Date(step.acted_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`}
+                      {step.acted_at && `${timeline.length > 1 ? ' · ' : ''}${dateTimeLabel(new Date(step.acted_at))}`}
                     </p>
                     {step.comments && <p className="mt-1 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">“{step.comments}”</p>}
                   </li>
@@ -148,7 +150,7 @@ export function LeaveDetailModal({ leaveId, onClose }) {
                 <li className="relative">
                   <span className="absolute -left-[34px] flex h-6 w-6 items-center justify-center rounded-full bg-slate-400 text-white"><Ban size={12} /></span>
                   <p className="text-sm font-medium text-slate-800">Cancelled{leave.canceller && ` by ${leave.canceller.name}`}</p>
-                  {leave.cancelled_at && <p className="text-xs text-slate-500">{new Date(leave.cancelled_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+                  {leave.cancelled_at && <p className="text-xs text-slate-500">{dateTimeLabel(new Date(leave.cancelled_at))}</p>}
                   {leave.cancellation_reason && <p className="mt-1 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">“{leave.cancellation_reason}”</p>}
                 </li>
               )}

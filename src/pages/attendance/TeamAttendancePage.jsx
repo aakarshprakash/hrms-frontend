@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Fingerprint, Search, ClipboardCheck, ChevronDown, Clock3, ScrollText, Check } from 'lucide-react'
@@ -8,18 +8,25 @@ import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
-import { PageHeader, Card, Button, IconButton, Input, Select, Field, Modal, Table, StatusPill, EmptyState, ErrorBanner, Avatar } from '@/components/ui/kit'
+import { dateLabel, timeLabel } from '@/lib/format'
+import { STATUS } from '@/lib/chart'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import { PageHeader, Card, Button, IconButton, Input, Select, Field, Modal, Table, StatusPill, EmptyState, ErrorBanner, Avatar, QueryError } from '@/components/ui/kit'
+import SinglePunchBadge from '@/components/attendance/SinglePunchBadge'
 
 const STATUSES = {
-  present: { label: 'Present', color: '#10b981' },
-  late: { label: 'Late', color: '#f59e0b' },
-  half_day: { label: 'Half day', color: '#3b82f6' },
-  absent: { label: 'Absent', color: '#f43f5e' },
-  on_leave: { label: 'On leave', color: '#8b5cf6' },
-  weekly_off: { label: 'Weekly off', color: '#cbd5e1' },
-  holiday: { label: 'Holiday', color: '#14b8a6' },
+  present: { label: 'Present', color: STATUS.present },
+  late: { label: 'Late', color: STATUS.late },
+  half_day: { label: 'Half day', color: STATUS.half_day },
+  absent: { label: 'Absent', color: STATUS.absent },
+  on_leave: { label: 'On leave', color: STATUS.on_leave },
+  weekly_off: { label: 'Weekly off', color: STATUS.weekly_off },
+  holiday: { label: 'Holiday', color: STATUS.holiday },
 }
-const BUCKETS = { ...STATUSES, unmarked: { label: 'Not marked', color: '#e2e8f0' } }
+const BUCKETS = { ...STATUSES, unmarked: { label: 'Not marked', color: STATUS.unmarked } }
+// Quick marks that cut pay (loss of pay) ask first; the rest apply at once.
+const LOP_STATUSES = { absent: 'Absent days are loss of pay in this month’s payroll.', half_day: 'Half a day is loss of pay in this month’s payroll.' }
+const MENU_HEIGHT = 248
 const ORDER = ['present', 'late', 'half_day', 'absent', 'on_leave', 'weekly_off', 'holiday', 'unmarked']
 
 const SOURCES = { manual: 'manual', api: 'device', web: 'web', mobile: 'mobile', kiosk: 'kiosk', regularization: 'corrected' }
@@ -35,7 +42,6 @@ function bucket(row) {
   const s = row.attendance?.status
   return s && BUCKETS[s] ? s : 'unmarked'
 }
-const time = (v) => (v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—')
 
 /** A day's attendance for a branch: who's in, late, out -- and corrections. */
 export default function TeamAttendancePage() {
@@ -50,14 +56,15 @@ export default function TeamAttendancePage() {
   const [statusFilter, setStatusFilter] = useState(null)
   const [search, setSearch] = useState('')
   const [editRow, setEditRow] = useState(null)
-  const [menuFor, setMenuFor] = useState(null)
+  const [menu, setMenu] = useState(null) // { row, top|bottom, right }: fixed position so the table's scroll box can't clip it
+  const [pendingMark, setPendingMark] = useState(null) // { row, payload } waiting for an LOP confirmation
 
   const { data: branches = [] } = useQuery({ queryKey: ['branches'], queryFn: () => branchApi.list().then((r) => r.data?.data ?? []) })
   const { data: departments = [] } = useQuery({
     queryKey: ['departments', filterBranch],
     queryFn: () => departmentApi.list({ branch_id: filterBranch || undefined }).then((r) => r.data?.data ?? r.data ?? []),
   })
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['attendance-day', date, filterBranch, filterDept],
     queryFn: () => attendanceApi.daySummary({ date, branch_id: filterBranch || undefined, department_id: filterDept || undefined }).then((r) => r.data?.data),
     placeholderData: (prev) => prev,
@@ -69,9 +76,36 @@ export default function TeamAttendancePage() {
       qc.invalidateQueries({ queryKey: ['attendance-day'] })
       qc.invalidateQueries({ queryKey: ['attendance'] })
       setEditRow(null)
-      setMenuFor(null)
+      setPendingMark(null)
     },
   })
+
+  useEffect(() => {
+    if (!menu) return undefined
+    const close = () => setMenu(null)
+    const onKey = (e) => { if (e.key === 'Escape') close() }
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
+
+  const openMenu = (r, e) => {
+    if (menu?.row.employee.id === r.employee.id) return setMenu(null)
+    const rect = e.currentTarget.getBoundingClientRect()
+    const up = window.innerHeight - rect.bottom < MENU_HEIGHT
+    setMenu({ row: r, right: window.innerWidth - rect.right, ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }) })
+  }
+  const chooseStatus = (r, status) => {
+    setMenu(null)
+    const payload = { employee_id: r.employee.id, date, status }
+    if (LOP_STATUSES[status] && r.attendance?.status !== status) setPendingMark({ row: r, payload })
+    else mark.mutate(payload)
+  }
 
   const rows = useMemo(() => data?.rows ?? [], [data])
   const isToday = date === localToday()
@@ -86,11 +120,11 @@ export default function TeamAttendancePage() {
       && (!q || `${r.employee.name} ${r.employee.employee_code}`.toLowerCase().includes(q)))
   }, [rows, statusFilter, search])
 
-  const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const dayTitle = dateLabel(new Date(date + 'T00:00:00'), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   return (
     <div>
-      <PageHeader icon={ClipboardCheck} title="Team attendance" subtitle={`${dateLabel}${isToday ? ' · today' : ''}`}
+      <PageHeader icon={ClipboardCheck} title="Team attendance" subtitle={`${dayTitle}${isToday ? ' · today' : ''}`}
         actions={<>
           {can('attendance.view', 'attendance.manage') && <Link to="/attendance/punches"><Button variant="secondary" icon={ScrollText}>Punch log</Button></Link>}
           {can('settings.manage') && <Link to="/settings/biometric"><Button variant="secondary" icon={Fingerprint}>Devices</Button></Link>}
@@ -99,10 +133,10 @@ export default function TeamAttendancePage() {
       <Card padded={false}>
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
-          <div className="flex h-9 items-center rounded-lg border border-slate-200 bg-white shadow-xs">
+          <div className="flex h-9 items-center rounded-lg border border-slate-200 bg-white shadow-sm">
             <button onClick={() => setDate((d) => shiftDate(d, -1))} className="flex h-full items-center rounded-l-lg px-2 text-slate-500 hover:bg-slate-50" aria-label="Previous day"><ChevronLeft size={16} /></button>
-            <input type="date" value={date} max={localToday()} onChange={(e) => e.target.value && setDate(e.target.value)}
-              className="h-full border-x border-slate-200 bg-transparent px-2 text-[14px] text-slate-900 outline-none" />
+            <input type="date" aria-label="Date" value={date} max={localToday()} onChange={(e) => e.target.value && setDate(e.target.value)}
+              className="h-full border-x border-slate-200 bg-transparent px-2 text-sm text-slate-900 outline-none" />
             <button onClick={() => setDate((d) => shiftDate(d, 1))} disabled={isToday} className="flex h-full items-center rounded-r-lg px-2 text-slate-500 hover:bg-slate-50 disabled:opacity-30" aria-label="Next day"><ChevronRight size={16} /></button>
           </div>
           {!isToday && <Button variant="ghost" size="sm" onClick={() => setDate(localToday())}>Today</Button>}
@@ -124,7 +158,7 @@ export default function TeamAttendancePage() {
 
         {/* Distribution + filters */}
         <div className="border-b border-slate-100 px-4 py-3">
-          <div className="flex h-2 overflow-hidden rounded-full bg-slate-100">
+          <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
             {ORDER.map((k) => summary[k] > 0 && (
               <div key={k} style={{ width: `${(summary[k] / Math.max(rows.length, 1)) * 100}%`, backgroundColor: BUCKETS[k].color }} title={`${BUCKETS[k].label}: ${summary[k]}`} />
             ))}
@@ -138,8 +172,11 @@ export default function TeamAttendancePage() {
           </div>
         </div>
 
-        <ErrorBanner error={error} className="m-3" />
-        {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : (
+        {/* Quick marks from the row menu fail here (e.g. 422: month locked by finalized payroll); the times modal shows its own. */}
+        <ErrorBanner error={editRow || pendingMark ? null : mark.error} className="m-3" />
+        {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : error && !data ? (
+          <QueryError title="Couldn’t load attendance for this day" onRetry={refetch} retrying={isFetching} error={error} />
+        ) : (
           <Table rows={visible.map((r) => ({ ...r, id: r.employee.id }))}
             empty={<EmptyState title={rows.length ? 'No one matches this filter' : 'No active employees here'} />}
             columns={[
@@ -153,47 +190,55 @@ export default function TeamAttendancePage() {
                 </div>
               ) },
               { key: 'department', label: 'Department', render: (r) => r.employee.department ?? '—' },
-              { key: 'in', label: 'In', render: (r) => <span className="tabular-nums">{time(r.attendance?.check_in)}</span> },
-              { key: 'out', label: 'Out', render: (r) => <span className="tabular-nums">{time(r.attendance?.check_out)}</span> },
+              { key: 'in', label: 'In', render: (r) => <span className="tabular-nums">{timeLabel(r.attendance?.check_in)}</span> },
+              { key: 'out', label: 'Out', render: (r) => <span className="tabular-nums">{timeLabel(r.attendance?.check_out)}</span> },
               { key: 'status', label: 'Status', render: (r) => {
                 const b = bucket(r)
                 const att = r.attendance
                 return (
                   <div className="flex items-center gap-2">
                     <StatusPill status={b === 'unmarked' ? 'draft' : b} label={BUCKETS[b].label} />
-                    {att?.late_by_minutes > 0 && <span className="text-[12px] font-medium text-amber-600">+{att.late_by_minutes}m</span>}
-                    {att?.source && SOURCES[att.source] && <span className="text-[12px] text-slate-400">{SOURCES[att.source]}</span>}
+                    <SinglePunchBadge record={att} />
+                    {att?.late_by_minutes > 0 && <span className="text-xs font-medium text-amber-600">+{att.late_by_minutes}m</span>}
+                    {att?.source && SOURCES[att.source] && <span className="text-xs text-slate-500">{SOURCES[att.source]}</span>}
                   </div>
                 )
               } },
               ...(canMark ? [{ key: 'actions', label: '', align: 'right', render: (r) => (
-                <div className="relative flex justify-end gap-1">
+                <div className="flex justify-end gap-1">
                   <Button size="sm" variant="secondary" disabled={r.on_approved_leave || mark.isPending}
-                    onClick={() => setMenuFor(menuFor === r.employee.id ? null : r.employee.id)}>
+                    aria-haspopup="menu" aria-expanded={menu?.row.employee.id === r.employee.id} onClick={(e) => openMenu(r, e)}>
                     Mark <ChevronDown size={13} />
                   </Button>
                   <IconButton icon={Clock3} label="Set times" disabled={r.on_approved_leave} onClick={() => setEditRow(r)} />
-                  {menuFor === r.employee.id && (
-                    <>
-                      <div className="fixed inset-0 z-20" onClick={() => setMenuFor(null)} />
-                      <div className="absolute right-8 top-9 z-30 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg">
-                        {Object.entries(STATUSES).map(([status, m]) => (
-                          <button key={status} onClick={() => mark.mutate({ employee_id: r.employee.id, date, status })}
-                            className="flex w-full items-center gap-2 px-3 py-1.5 text-[14px] text-slate-700 hover:bg-slate-50">
-                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: m.color }} />
-                            <span className="flex-1">{m.label}</span>
-                            {r.attendance?.status === status && <Check size={14} className="text-blue-600" />}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
                 </div>
               ) }] : []),
             ]} />
         )}
       </Card>
 
+      {menu && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setMenu(null)} />
+          <div role="menu" aria-label={`Mark ${menu.row.employee.name}`} style={{ top: menu.top, bottom: menu.bottom, right: menu.right }}
+            className="fixed z-30 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg">
+            {Object.entries(STATUSES).map(([status, m], i) => (
+              <button key={status} type="button" role="menuitem" autoFocus={i === 0} onClick={() => chooseStatus(menu.row, status)}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 focus:bg-slate-50 focus:outline-none">
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: m.color }} />
+                <span className="flex-1">{m.label}</span>
+                {menu.row.attendance?.status === status && <Check size={14} className="text-blue-600" />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {pendingMark && (
+        <ConfirmDialog danger title={`Mark ${pendingMark.row.employee.name} ${STATUSES[pendingMark.payload.status].label.toLowerCase()}?`}
+          message={`${dayTitle}. ${LOP_STATUSES[pendingMark.payload.status]}`} confirmLabel={`Mark ${STATUSES[pendingMark.payload.status].label.toLowerCase()}`}
+          isPending={mark.isPending} error={mark.error} onConfirm={() => mark.mutate(pendingMark.payload)}
+          onCancel={() => { setPendingMark(null); mark.reset() }} />
+      )}
       {editRow && <TimesModal row={editRow} date={date} onClose={() => setEditRow(null)} onSave={(p) => mark.mutate(p)} saving={mark.isPending} error={mark.error} />}
     </div>
   )
@@ -201,12 +246,12 @@ export default function TeamAttendancePage() {
 
 function FilterChip({ active, onClick, label, count, color }) {
   return (
-    <button onClick={onClick}
+    <button type="button" onClick={onClick} aria-pressed={active}
       className={cn('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors',
         active ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300')}>
       {color && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />}
       {label}
-      <span className={cn('tabular-nums', active ? 'text-blue-100' : 'text-slate-400')}>{count}</span>
+      <span className={cn('tabular-nums', active ? 'text-blue-100' : 'text-slate-500')}>{count}</span>
     </button>
   )
 }
@@ -219,7 +264,7 @@ function TimesModal({ row, date, onClose, onSave, saving, error }) {
   const [checkOut, setCheckOut] = useState(toTime(att?.check_out))
 
   return (
-    <Modal size="sm" title={row.employee.name} subtitle={new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} onClose={onClose}
+    <Modal size="sm" title={row.employee.name} subtitle={dateLabel(new Date(date + 'T00:00:00'), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} onClose={onClose}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button loading={saving} onClick={() => onSave({ employee_id: row.employee.id, date, status, check_in: checkIn || undefined, check_out: checkOut || undefined })}>Save</Button></>}>
       <div className="space-y-4">

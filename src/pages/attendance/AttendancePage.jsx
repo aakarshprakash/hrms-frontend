@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Clock, FilePen } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, FilePen, AlertCircle } from 'lucide-react'
 import { attendanceApi } from '@/lib/api/attendance'
 import { useAuthStore } from '@/store/authStore'
-import { minutesLabel, WEEKDAYS } from '@/lib/format'
+import { minutesLabel, WEEKDAYS, timeLabel, dateLabel } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
-import { PageHeader, Card, CardHeader, Button, Table, StatusPill, EmptyState } from '@/components/ui/kit'
+import { PageHeader, Card, CardHeader, Button, Table, StatusPill, EmptyState, QueryError } from '@/components/ui/kit'
 import PunchWidget from './PunchWidget'
 import MarkAbsentAsLeaveModal from './MarkAbsentAsLeaveModal'
+import SinglePunchBadge from '@/components/attendance/SinglePunchBadge'
 
 const CELL = {
   present: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
@@ -22,7 +23,7 @@ const CELL = {
 }
 const LABEL = { present: 'Present', late: 'Late', half_day: 'Half day', absent: 'Absent', on_leave: 'Leave', weekly_off: 'Off', holiday: 'Holiday' }
 
-const time = (v) => (v ? new Date(v).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—')
+const time = timeLabel
 
 function buildCalendar(year, month, records) {
   const byDate = Object.fromEntries(records.map((r) => [String(r.date).slice(0, 10), r]))
@@ -44,7 +45,7 @@ export default function AttendancePage() {
 
   const shift = (n) => setCursor(({ year: y, month: m }) => { const d = new Date(y, m + n, 1); return { year: d.getFullYear(), month: d.getMonth() } })
 
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['attendance', user?.employee_id, year, month + 1],
     queryFn: () => attendanceApi.list({ employee_id: user?.employee_id, month: month + 1, year, per_page: 62 }).then((r) => r.data?.data ?? []),
     enabled: !!user?.employee_id,
@@ -53,7 +54,7 @@ export default function AttendancePage() {
   const cells = buildCalendar(year, month, data)
   const count = (...s) => data.filter((r) => s.includes(r.status)).length
   const worked = data.reduce((n, r) => n + (r.worked_minutes ?? 0), 0)
-  const monthName = new Date(year, month, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthName = dateLabel(new Date(year, month, 1), { month: 'long', year: 'numeric' })
 
   return (
     <div>
@@ -65,7 +66,7 @@ export default function AttendancePage() {
           <PunchWidget />
           <Card padded={false}>
             <CardHeader title={monthName} subtitle="This month so far" />
-            <dl className="divide-y divide-slate-100 text-[14px]">
+            <dl className="divide-y divide-slate-100 text-sm">
               {[
                 ['Present', count('present', 'late'), 'bg-emerald-500'],
                 ['Late arrivals', count('late'), 'bg-amber-500'],
@@ -90,17 +91,19 @@ export default function AttendancePage() {
 
         <Card padded={false} className="lg:col-span-2">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
-            <p className="text-[16px] font-semibold text-slate-900">{monthName}</p>
+            <p className="text-base font-semibold text-slate-900">{monthName}</p>
             <div className="flex gap-1">
               <Button variant="secondary" size="sm" icon={ChevronLeft} onClick={() => shift(-1)} aria-label="Previous month" />
               <Button variant="secondary" size="sm" onClick={() => setCursor({ year: new Date().getFullYear(), month: new Date().getMonth() })}>Today</Button>
               <Button variant="secondary" size="sm" icon={ChevronRight} onClick={() => shift(1)} aria-label="Next month" />
             </div>
           </div>
-          {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : (
+          {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : error ? (
+            <QueryError title="Couldn’t load your attendance" onRetry={refetch} retrying={isFetching} error={error} />
+          ) : (
             <div className="p-4">
               <div className="mb-2 grid grid-cols-7 gap-1.5">
-                {WEEKDAYS.map((d) => <div key={d} className="text-center text-[12px] font-semibold uppercase tracking-wider text-slate-400">{d}</div>)}
+                {WEEKDAYS.map((d) => <div key={d} className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">{d}</div>)}
               </div>
               <div className="grid grid-cols-7 gap-1.5">
                 {cells.map((c, i) => {
@@ -108,22 +111,22 @@ export default function AttendancePage() {
                   const r = c.record
                   const status = r?.is_holiday && r.status !== 'present' ? 'holiday' : r?.status
                   return (
-                    <div key={c.date} title={r?.remarks ?? undefined}
+                    <div key={c.date} title={[r?.remarks, r?.anomaly === 'missing_out_punch' && 'Single punch – out time missing'].filter(Boolean).join(' · ') || undefined}
                       className={cn('flex min-h-[72px] flex-col rounded-lg p-2 text-left ring-1 ring-inset',
                         status ? CELL[status] : 'bg-white ring-slate-100',
                         c.date === todayKey && 'ring-2 ring-blue-500')}>
-                      <span className={cn('text-[14px] font-semibold', c.date === todayKey ? 'text-blue-700' : status ? '' : 'text-slate-700')}>{c.day}</span>
+                      <span className={cn('text-sm font-semibold', c.date === todayKey ? 'text-blue-700' : status ? '' : 'text-slate-700')}>{c.day}</span>
                       {r && (
                         <>
-                          <span className="mt-auto text-[10.5px] font-medium">{LABEL[status] ?? status}</span>
-                          {r.check_in && <span className="text-[11px] tabular-nums opacity-75">{time(r.check_in)}</span>}
+                          <span className="mt-auto text-2xs font-medium">{LABEL[status] ?? status}</span>
+                          {r.check_in && <span className="text-2xs tabular-nums opacity-75">{time(r.check_in)}</span>}
                         </>
                       )}
                     </div>
                   )
                 })}
               </div>
-              <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-slate-500">
+              <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-500">
                 {Object.entries(LABEL).map(([k, l]) => (
                   <span key={k} className="flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded ring-1 ring-inset', CELL[k])} />{l}</span>
                 ))}
@@ -136,11 +139,11 @@ export default function AttendancePage() {
       <Card padded={false} className="mt-6">
         <CardHeader title="Daily log" subtitle={`${data.length} day${data.length === 1 ? '' : 's'} recorded in ${monthName}`} />
         <Table rows={data}
-          empty={<EmptyState title="No attendance for this month yet" />}
+          empty={error ? <EmptyState icon={AlertCircle} title="Couldn’t load your attendance" /> : <EmptyState title="No attendance for this month yet" />}
           columns={[
             { key: 'date', label: 'Date', render: (r) => {
               const d = new Date(String(r.date).slice(0, 10) + 'T00:00:00')
-              return <span className="whitespace-nowrap font-medium text-slate-800">{d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+              return <span className="whitespace-nowrap font-medium text-slate-800">{dateLabel(d, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
             } },
             { key: 'in', label: 'In', render: (r) => <span className="tabular-nums">{time(r.check_in)}</span> },
             { key: 'out', label: 'Out', render: (r) => <span className="tabular-nums">{time(r.check_out)}</span> },
@@ -148,7 +151,8 @@ export default function AttendancePage() {
             { key: 'status', label: 'Status', render: (r) => (
               <div className="flex items-center gap-2">
                 <StatusPill status={r.status} />
-                {r.late_by_minutes > 0 && <span className="text-[12px] font-medium text-amber-600">+{r.late_by_minutes}m</span>}
+                <SinglePunchBadge record={r} />
+                {r.late_by_minutes > 0 && <span className="text-xs font-medium text-amber-600">+{r.late_by_minutes}m</span>}
               </div>
             ) },
             { key: 'remarks', label: 'Remarks', render: (r) => <span className="text-xs text-slate-500">{r.remarks ?? r.holiday_name ?? ''}</span> },

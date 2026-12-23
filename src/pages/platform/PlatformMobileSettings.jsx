@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Smartphone, Save, CheckCircle2, Layers, PackageCheck, AlertTriangle } from 'lucide-react'
 import { platformApi } from '@/lib/api/platform'
 import { Spinner } from '@/components/ui/Spinner'
-import { Card, CardHeader, Button, Field, Input, Toggle, ErrorBanner } from '@/components/ui/kit'
+import { Card, CardHeader, Button, Field, Input, Toggle, ErrorBanner, QueryError } from '@/components/ui/kit'
 
 /**
  * The mobile app's switches: on/off for everyone, which plans include it, and
@@ -11,7 +11,8 @@ import { Card, CardHeader, Button, Field, Input, Toggle, ErrorBanner } from '@/c
  * or off individually from their page.
  */
 export default function PlatformMobileSettings() {
-  const { data, isLoading } = useQuery({ queryKey: ['platform-mobile'], queryFn: () => platformApi.mobileSettings().then((r) => r.data) })
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({ queryKey: ['platform-mobile'], queryFn: () => platformApi.mobileSettings().then((r) => r.data) })
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load mobile settings" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   return <MobileForm key={JSON.stringify(data)} config={data} />

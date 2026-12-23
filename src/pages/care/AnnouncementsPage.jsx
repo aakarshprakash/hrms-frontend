@@ -9,7 +9,9 @@ import { dateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Table, StatusPill, EmptyState, Modal, Field, Input, Select, Toggle, ErrorBanner, Tabs, IconButton } from '@/components/ui/kit'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { RichEditor } from '@/components/editor/RichEditor'
+import DOMPurify from 'dompurify'
 
 const CATEGORY_TONE = { general: 'slate', policy: 'indigo', event: 'teal', holiday: 'green', urgent: 'red' }
 const CATEGORY_LABEL = { general: 'General', policy: 'Policy', event: 'Event', holiday: 'Holiday', urgent: 'Urgent' }
@@ -54,13 +56,13 @@ function Feed() {
       {data.data.map((a) => (
         <Card key={a.id} className={cn(a.category === 'urgent' && 'border-rose-200', a.pinned && 'ring-1 ring-blue-200')}>
           <div className="flex flex-wrap items-center gap-2">
-            {a.pinned && <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-blue-700"><Pin size={12} /> Pinned</span>}
+            {a.pinned && <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700"><Pin size={12} /> Pinned</span>}
             <StatusPill tone={CATEGORY_TONE[a.category]} label={CATEGORY_LABEL[a.category]} dot={false} />
             {!a.read_at && <StatusPill tone="blue" label="New" />}
-            <span className="ml-auto text-xs text-slate-400">{dateLabel(a.published_at)}{a.author && ` · ${a.author}`}</span>
+            <span className="ml-auto text-xs text-slate-500">{dateLabel(a.published_at)}{a.author && ` · ${a.author}`}</span>
           </div>
           <h2 className="mt-2 text-lg font-semibold text-slate-900">{a.title}</h2>
-          <div className="rich-text mt-2 text-slate-700" dangerouslySetInnerHTML={{ __html: a.body }} />
+          <div className="rich-text mt-2 text-slate-700" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(a.body ?? '') }} />
           {a.requires_ack && (
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
               {a.acknowledged_at
@@ -81,6 +83,7 @@ function Manage() {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)
   const [readersOf, setReadersOf] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const { data, isLoading } = useQuery({ queryKey: ['announcements-manage'], queryFn: () => announcementApi.manage().then((r) => r.data.data) })
   const remove = useMutation({ mutationFn: (id) => announcementApi.remove(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['announcements-manage'] }) })
 
@@ -95,7 +98,7 @@ function Manage() {
           columns={[
             { key: 'title', label: 'Announcement', render: (a) => (
               <div><p className="flex items-center gap-1.5 font-medium text-slate-900">{a.pinned && <Pin size={12} className="text-blue-600" />}{a.title}</p>
-                <p className="text-xs text-slate-400">{CATEGORY_LABEL[a.category]} · {a.branch ?? 'Everyone'}</p></div>
+                <p className="text-xs text-slate-500">{CATEGORY_LABEL[a.category]} · {a.branch ?? 'Everyone'}</p></div>
             ) },
             { key: 'state', label: 'Status', render: (a) => <StatusPill tone={STATE[a.state][0]} label={STATE[a.state][1]} /> },
             { key: 'published_at', label: 'Published', render: (a) => (a.published_at ? dateLabel(a.published_at) : '—') },
@@ -106,13 +109,17 @@ function Manage() {
             { key: 'actions', label: '', align: 'right', render: (a) => (
               <div className="flex justify-end gap-1">
                 <IconButton icon={Pencil} label="Edit" tone="primary" onClick={() => setEditing(a)} />
-                <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => { if (confirm(`Delete “${a.title}”?`)) remove.mutate(a.id) }} />
+                <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleting(a)} />
               </div>
             ) },
           ]} />
       )}
       {editing && <Editor announcement={editing} onClose={() => setEditing(null)} />}
       {readersOf && <Readers announcement={readersOf} onClose={() => setReadersOf(null)} />}
+      {deleting && <ConfirmDialog danger title={`Delete “${deleting.title}”?`} message="It disappears from everyone's feed. This can't be undone."
+        confirmLabel="Delete" isPending={remove.isPending} error={remove.error}
+        onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+        onCancel={() => { setDeleting(null); remove.reset() }} />}
     </Card>
   )
 }
@@ -175,9 +182,9 @@ function Readers({ announcement: a, onClose }) {
       {isLoading ? <div className="flex justify-center py-10"><Spinner className="h-6 w-6" /></div> : (
         <Table rows={shown} empty={<EmptyState icon={Users} title="Everyone’s done" />}
           columns={[
-            { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-400">{r.employee_code}</p></div> },
-            { key: 'read_at', label: 'Read', render: (r) => (r.read_at ? dateLabel(r.read_at) : <span className="text-slate-400">—</span>) },
-            ...(a.requires_ack ? [{ key: 'acknowledged_at', label: 'Acknowledged', render: (r) => (r.acknowledged_at ? dateLabel(r.acknowledged_at) : <span className="text-slate-400">—</span>) }] : []),
+            { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-500">{r.employee_code}</p></div> },
+            { key: 'read_at', label: 'Read', render: (r) => (r.read_at ? dateLabel(r.read_at) : <span className="text-slate-500">—</span>) },
+            ...(a.requires_ack ? [{ key: 'acknowledged_at', label: 'Acknowledged', render: (r) => (r.acknowledged_at ? dateLabel(r.acknowledged_at) : <span className="text-slate-500">—</span>) }] : []),
           ]} />
       )}
     </Modal>

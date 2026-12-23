@@ -6,11 +6,13 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Save, Eye, EyeOff, Globe, Copy, FileText } from 'lucide-react'
 import { certificateApi } from '@/lib/api/certificates'
+import { LETTER_TEMPLATES } from '@/lib/letterTemplates'
 import { RichEditor } from '@/components/editor/RichEditor'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import { PageHeader, Card, Button, Field, Input, Select, Tabs, StatusPill } from '@/components/ui/kit'
+import DOMPurify from 'dompurify'
 
 const TEMPLATE_TYPES = [['experience', 'Experience'], ['joining', 'Joining'], ['salary_hike', 'Salary hike'], ['relieving', 'Relieving'], ['noc', 'NOC'], ['custom', 'Custom']]
 
@@ -33,23 +35,26 @@ function applyPreview(html, sampleData) {
   Object.entries(sampleData).forEach(([token, val]) => {
     result = result.replaceAll(token, `<span class="preview-token">${val}</span>`)
   })
-  return result.replace(/\{\{[^}]+\}\}/g, (m) => `<span class="preview-missing">${m}</span>`)
+  return DOMPurify.sanitize(result.replace(/\{\{[^}]+\}\}/g, (m) => `<span class="preview-missing">${m}</span>`))
 }
 
 /** Design a letter template: rich-text body with data tokens, header/footer, live A4 preview. */
 export default function TemplateBuilderPage() {
   const { id } = useParams()
+  const [starter, setStarter] = useState(null)
   const { data: template, isLoading } = useQuery({
     queryKey: ['certificate-template', id],
     queryFn: () => certificateApi.getTemplate(id).then((r) => r.data?.data ?? r.data),
     enabled: !!id,
   })
   if (id && isLoading) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
-  // Remount per template so the editor state starts from what was saved.
-  return <TemplateEditor key={id ?? 'new'} id={id} template={template} />
+  // Remount per template (or ready-made starter) so the editor state starts from it.
+  return id
+    ? <TemplateEditor key={id} id={id} template={template} />
+    : <TemplateEditor key={`new-${starter?.key ?? ''}`} template={starter} onPickStarter={setStarter} />
 }
 
-function TemplateEditor({ id, template }) {
+function TemplateEditor({ id, template, onPickStarter }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const activeBranch = useAuthStore((s) => s.activeBranch)
@@ -120,13 +125,21 @@ function TemplateEditor({ id, template }) {
         </>} />
 
       {toast && (
-        <div className={cn('mb-4 rounded-lg border px-4 py-2.5 text-[14px] font-medium',
+        <div className={cn('mb-4 rounded-lg border px-4 py-2.5 text-sm font-medium',
           toast.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700')}>{toast.msg}</div>
       )}
 
       <div className={cn('gap-6', showPreview ? 'grid grid-cols-1 items-start xl:grid-cols-2' : 'space-y-6')}>
         <div className="space-y-6">
           <Card>
+            {onPickStarter && (
+              <Field label="Start from a ready template" hint="Fills in the letter below. Change anything, then save it as your own." className="mb-4">
+                <Select value={template?.key ?? ''} onChange={(e) => onPickStarter(LETTER_TEMPLATES.find((t) => t.key === e.target.value) ?? null)}>
+                  <option value="">Blank letter</option>
+                  {LETTER_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+                </Select>
+              </Field>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Template name" required error={errors.name?.message}>
                 <Input {...register('name')} placeholder="e.g. Experience certificate" />
@@ -152,7 +165,7 @@ function TemplateEditor({ id, template }) {
         {showPreview && (
           <Card padded={false} className="xl:sticky xl:top-20">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
-              <p className="text-[16px] font-semibold text-slate-900">Preview</p>
+              <p className="text-base font-semibold text-slate-900">Preview</p>
               <p className="flex items-center gap-3 text-xs text-slate-500">
                 <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-100 ring-1 ring-blue-300" />Sample data</span>
                 <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-rose-100 ring-1 ring-rose-300" />Unknown token</span>
