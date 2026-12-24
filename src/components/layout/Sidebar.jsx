@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy, Settings, Lock, ArrowLeft } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy, Settings, Lock, ArrowLeft, CircleHelp } from 'lucide-react'
 import { approvalApi } from '@/lib/api/leaves'
 import { cn } from '@/lib/utils'
 import { useRole } from '@/hooks/useRole'
@@ -244,14 +244,24 @@ export default function Sidebar({ open, onToggle }) {
           })}
         </nav>
 
-        {firstSetting && !inSettings && !(isPlatformAdmin && !inSupportMode) && (
-          <div className={cn('shrink-0 border-t border-white/10 py-2', open ? 'px-3' : 'px-2.5')}>
-            <NavLink to={firstSetting.to} onClick={closeOnMobile} aria-label={!open ? 'Settings' : undefined}
+        {!inSettings && !(isPlatformAdmin && !inSupportMode) && (
+          <div className={cn('shrink-0 space-y-0.5 border-t border-white/10 py-2', open ? 'px-3' : 'px-2.5')}>
+            <NavLink to="/help" onClick={closeOnMobile} aria-label={!open ? 'Help' : undefined}
+              className={({ isActive }) => cn(itemBase, isActive ? itemActive : itemIdle, !open && 'justify-center px-0')}>
+              {({ isActive }) => (
+                <>
+                  <CircleHelp size={18} className={cn('shrink-0', isActive ? 'text-white' : iconIdle)} />
+                  {open && <span className="truncate">Help</span>}
+                  <Tip label="Help" show={!open} />
+                </>
+              )}
+            </NavLink>
+            {firstSetting && <NavLink to={firstSetting.to} onClick={closeOnMobile} aria-label={!open ? 'Settings' : undefined}
               className={cn(itemBase, inSettings ? itemActive : itemIdle, !open && 'justify-center px-0')}>
               <Settings size={18} className={cn('shrink-0', inSettings ? 'text-white' : iconIdle)} />
               {open && <span className="truncate">Settings</span>}
               <Tip label="Settings" show={!open} />
-            </NavLink>
+            </NavLink>}
           </div>
         )}
 

@@ -59,6 +59,7 @@ const RolesPage = lazyPage(() => import('@/pages/settings/RolesPage'))
 const BiometricSettingsPage = lazyPage(() => import('@/pages/settings/BiometricSettingsPage'))
 const TeamAttendancePage = lazyPage(() => import('@/pages/attendance/TeamAttendancePage'))
 const AiInsightsPage = lazyPage(() => import('@/pages/AiInsightsPage'))
+const HelpPage = lazyPage(() => import('@/pages/help/HelpPage'))
 const AttendanceAnalysisPage = lazyPage(() => import('@/pages/analytics/AttendanceAnalysisPage'))
 const EmployeeAnalysisPage = lazyPage(() => import('@/pages/analytics/EmployeeAnalysisPage'))
 const TemplateBuilderPage = lazyPage(() => import('@/pages/certificates/TemplateBuilderPage'))
@@ -198,6 +199,7 @@ export default function App() {
 
               {/* Phase 5+ stubs */}
               <Route path="/insights" element={<RequireFeature feature="insights"><AiInsightsPage /></RequireFeature>} />
+              <Route path="/help" element={<HelpPage />} />
               {/* Settings: every configuration page, with the settings menu beside it. */}
               <Route element={<SettingsLayout />}>
                 <Route path="/departments" element={<RequirePermission perms={['departments.manage']}><DepartmentsPage /></RequirePermission>} />
