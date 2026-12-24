@@ -8,9 +8,11 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { money, dateLabel, todayISO } from '@/lib/format'
 
 const EXIT_TYPES = [
-  ['resignation', 'Resignation'], ['termination', 'Termination'], ['retirement', 'Retirement'],
-  ['absconding', 'Absconding'], ['death', 'Death'],
+  ['resignation', 'Resigned'], ['termination', 'Terminated'], ['contract_ended', 'Contract ended'],
+  ['absconding', 'Stopped coming'], ['other', 'Other'],
 ]
+// No longer offered, but older exits may carry them.
+const LEGACY_TYPES = { retirement: 'Retired', death: 'Death' }
 const NOTICE_ACTIONS = [['waive', 'Waive the shortfall'], ['recover', 'Recover the shortfall'], ['pay', 'Pay in lieu of notice']]
 
 const STATUS = {
@@ -59,8 +61,9 @@ export function InitiateExitModal({ employee, onClose, onDone }) {
 function ExitFields({ form, set, disabled }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Exit type" required>
+      <Field label="Why" required>
         <Select value={form.type} onChange={set('type')} disabled={disabled}>
+          {LEGACY_TYPES[form.type] && <option value={form.type}>{LEGACY_TYPES[form.type]}</option>}
           {EXIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </Select>
       </Field>
