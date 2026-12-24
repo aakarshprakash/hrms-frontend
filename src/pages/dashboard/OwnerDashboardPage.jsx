@@ -13,6 +13,13 @@ const thisMonth = () => new Date().toISOString().slice(0, 7)
 const pct = (v) => (v === null || v === undefined ? '—' : `${v}%`)
 const monthTick = (ym) => MONTHS_SHORT[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(2, 4)
 
+// Only say "nothing waiting" when the count is zero.
+const pendingHint = ({ total, oldest_days: days }) => {
+  if (!total) return 'Nothing waiting'
+  if (!days) return 'Oldest raised today'
+  return `Oldest waiting ${days} day${days === 1 ? '' : 's'}`
+}
+
 const COLUMNS = [
   ['Headcount', (r) => number(r.headcount.active)],
   ['Present today', (r) => number(r.today.present)],
@@ -25,7 +32,7 @@ const COLUMNS = [
 
 function Kpis({ totals }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
       <StatCard label="Active headcount" icon={Users} value={number(totals.headcount.active)}
         hint={`${totals.headcount.joiners} joined · ${totals.headcount.exits} left this month`} />
       <StatCard label="Present today" icon={UserCheck} value={number(totals.today.present)}
@@ -35,7 +42,7 @@ function Kpis({ totals }) {
       <StatCard label="Gross salary" icon={IndianRupee} value={moneyShort(totals.salary.gross)}
         hint={`Net ${moneyShort(totals.salary.net)} · employer PF ${moneyShort(totals.salary.employer_pf)}`} />
       <StatCard label="Pending approvals" icon={Inbox} value={number(totals.pending.total)}
-        hint={totals.pending.oldest_days !== null ? `Oldest waiting ${totals.pending.oldest_days} day${totals.pending.oldest_days === 1 ? '' : 's'}` : 'Nothing waiting'} />
+        hint={pendingHint(totals.pending)} />
     </div>
   )
 }

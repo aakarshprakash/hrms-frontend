@@ -282,7 +282,7 @@ export function StatCard({ label, value, icon: Icon, tone, hint, trend, onClick,
         {Icon && <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', STAT_ICON)}><Icon size={17} aria-hidden="true" /></div>}
       </div>
       <p className="mt-1 text-[26px] font-semibold leading-8 tracking-tight text-slate-900 tabular-nums">{value ?? '—'}</p>
-      <div className="mt-1.5 flex items-center gap-2 text-xs">
+      <div className="mt-1.5 flex items-start gap-2 text-xs">
         {trend && (() => {
           const up = trend.up ?? trend.positive ?? true
           const good = trend.good ?? trend.positive
@@ -293,7 +293,7 @@ export function StatCard({ label, value, icon: Icon, tone, hint, trend, onClick,
             </span>
           )
         })()}
-        {(hint || trend?.label) && <span className="truncate text-slate-500">{hint ?? trend.label}</span>}
+        {(hint || trend?.label) && <span className="min-w-0 leading-snug text-slate-500">{hint ?? trend.label}</span>}
       </div>
       {children}
     </>
