@@ -76,10 +76,8 @@ export default function ResetPasswordModal({ target, onClose }) {
           <p className={cn('flex items-start gap-2 text-xs', credentials.email_sent ? 'text-slate-600' : 'text-amber-700')}>
             <Mail size={14} className="mt-0.5 shrink-0" />
             {credentials.email_sent
-              ? <>Emailed to {credentials.email}.</>
-              : sendEmail
-                ? <>The email could not be sent. Give {credentials.password ? 'them the password above' : 'them the password you chose'} yourself.</>
-                : <>No email was sent. Give {credentials.password ? 'them the password above' : 'them the password you chose'} yourself.</>}
+              ? <>Emailing {credentials.email} now. If it doesn’t arrive in a few minutes, give them {credentials.password ? 'the password above' : 'the password you chose'} yourself.</>
+              : <>No email was sent. Give {credentials.password ? 'them the password above' : 'them the password you chose'} yourself.</>}
           </p>
         </div>
       </Modal>
