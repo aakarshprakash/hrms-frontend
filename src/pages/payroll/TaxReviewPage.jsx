@@ -31,7 +31,7 @@ export default function TaxReviewPage() {
         {isLoading ? <div className="flex justify-center py-16"><Spinner className="h-6 w-6" /></div> : (
           <Table rows={data?.data ?? []} onRowClick={setOpen} empty={<EmptyState icon={Landmark} title="Nothing here" description="Employees submit declarations from Payroll → Tax declaration." />}
             columns={[
-              { key: 'employee', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.employee_name}</p><p className="text-xs text-slate-400">{r.employee?.employee_code}</p></div> },
+              { key: 'employee', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.employee_name}</p><p className="text-xs text-slate-500">{r.employee?.employee_code}</p></div> },
               { key: 'regime', label: 'Regime', render: (r) => (r.regime === 'old' ? 'Old' : 'New') },
               { key: 'declared_total', label: 'Deductions claimed', align: 'right', render: (r) => money(r.declared_total) },
               { key: 'approved_total', label: 'Approved', align: 'right', render: (r) => (r.approved_total != null ? money(r.approved_total) : '—') },
@@ -63,9 +63,9 @@ function ReviewModal({ declaration: d, onClose }) {
         </>
       ) : ['approved', 'rejected'].includes(d.status) ? <Button variant="secondary" icon={RotateCcw} loading={reopen.isPending} onClick={() => reopen.mutate()}>Reopen</Button> : null}>
       <div className="space-y-4">
-        <Table rows={lines.map((l) => ({ ...l, id: l.section }))} empty={<p className="px-4 py-6 text-center text-xs text-slate-400">No deductions declared{d.regime === 'new' ? ' — new regime.' : '.'}</p>}
+        <Table rows={lines.map((l) => ({ ...l, id: l.section }))} empty={<p className="px-4 py-6 text-center text-xs text-slate-500">No deductions declared{d.regime === 'new' ? ' — new regime.' : '.'}</p>}
           columns={[
-            { key: 'label', label: 'Section', render: (l) => <div><p className="text-slate-800">{l.label}</p>{l.note && <p className="text-xs text-slate-400">{l.note}</p>}</div> },
+            { key: 'label', label: 'Section', render: (l) => <div><p className="text-slate-800">{l.label}</p>{l.note && <p className="text-xs text-slate-500">{l.note}</p>}</div> },
             { key: 'declared', label: 'Declared', align: 'right', render: (l) => money(l.declared) },
             { key: 'eligible', label: 'Counts', align: 'right', render: (l) => <span className="font-semibold">{money(l.eligible)}</span> },
           ]} />

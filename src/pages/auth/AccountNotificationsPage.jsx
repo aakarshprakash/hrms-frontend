@@ -2,19 +2,20 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { BellRing, Mail, MessageSquare, MessageCircle, Smartphone, Save, CheckCircle2 } from 'lucide-react'
 import { notificationApi } from '@/lib/api/notifications'
+import WebPushCard from './WebPushCard'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, Field, Input, Toggle, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, Button, Field, Input, Toggle, ErrorBanner, QueryError } from '@/components/ui/kit'
 
 const META = {
   email: { label: 'Email', icon: Mail, description: 'Approvals, decisions and payslips in your inbox.' },
   sms: { label: 'SMS', icon: MessageSquare, description: 'Short text messages to your mobile.' },
   whatsapp: { label: 'WhatsApp', icon: MessageCircle, description: 'Messages on WhatsApp from your organisation.' },
-  push: { label: 'Mobile app', icon: Smartphone, description: 'Push notifications on phones where you’re signed in to the PeopleNex app.' },
+  push: { label: 'Push notifications', icon: Smartphone, description: 'On phones signed in to the PeopleNex app and browsers where you enabled push.' },
 }
 
 /** My own notification channels: opt out per channel, and the mobile number to use. */
 export default function AccountNotificationsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['my-notification-preferences'],
     queryFn: () => notificationApi.preferences().then((r) => r.data),
   })
@@ -22,7 +23,8 @@ export default function AccountNotificationsPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <PageHeader icon={BellRing} title="My notifications" subtitle="Everything always shows in the bell; choose which other channels reach you." />
-      {isLoading || !data ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : <PreferencesForm data={data} />}
+      {loadError && !data ? <QueryError title="Couldn’t load your notification settings" onRetry={reload} retrying={reloading} error={loadError} /> : isLoading || !data ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : <PreferencesForm data={data} />}
+      {data && <WebPushCard serverReady={data.web_push} />}
     </div>
   )
 }

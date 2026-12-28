@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Pencil, UserX, Upload, FileText, X, Camera,
@@ -19,7 +19,13 @@ import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
-import { Select } from '@/components/ui/kit'
+import { Select, Button, IconButton, Card, CardHeader, Modal, Field, Input, Tabs, Table, StatusPill, EmptyState, ErrorBanner, Avatar } from '@/components/ui/kit'
+import { buttonClass } from '@/components/ui/buttonStyles'
+import { money, dateLabel, timeLabel, monthLabel, todayISO, clock12 } from '@/lib/format'
+import { salaryBreakdown } from '@/lib/salary'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import ExitTab, { InitiateExitModal, ExitStatusPill } from '@/components/employees/ExitTab'
+import { exitApi } from '@/lib/api/exits'
 
 const BASE_TABS = [
   { key: 'overview', label: 'Overview', icon: User },
@@ -28,31 +34,18 @@ const BASE_TABS = [
   { key: 'leave', label: 'Leave', icon: CalendarDays },
 ]
 
-const STATUS_PILL = {
-  active: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-  inactive: 'bg-amber-50 text-amber-700 ring-amber-600/20',
-  terminated: 'bg-rose-50 text-rose-700 ring-rose-600/20',
-}
-
-const STATUS_DOT = {
-  active: 'bg-emerald-500',
-  inactive: 'bg-amber-500',
-  terminated: 'bg-rose-500',
-}
-
 function fmtDate(d) {
   if (!d) return null
   const date = new Date(d)
-  return Number.isNaN(date.getTime()) ? d : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+  return Number.isNaN(date.getTime()) ? d : dateLabel(date)
 }
 
-function fmtTime(d) {
-  return d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
-}
+const fmtTime = timeLabel
 
 export default function EmployeeDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const qc = useQueryClient()
   const currentUser = useAuthStore((s) => s.user)
   const { canManageEmployees, can, hasFeature } = useRole()
@@ -63,9 +56,13 @@ export default function EmployeeDetailPage() {
   const [resetting, setResetting] = useState(false)
   const [settingPin, setSettingPin] = useState(false)
   const [now] = useState(() => Date.now()) // for tenure; fixed per visit
+  const [fileError, setFileError] = useState(null)
+  const [deletingDoc, setDeletingDoc] = useState(null)
+  const [confirmTerminate, setConfirmTerminate] = useState(false)
+  const [initiatingExit, setInitiatingExit] = useState(false)
   const avatarInputRef = useRef(null)
 
-  const { data: emp, isLoading } = useQuery({
+  const { data: emp, isLoading, error: loadError, refetch: refetchEmp, isFetching: fetchingEmp } = useQuery({
     queryKey: ['employee', id],
     queryFn: () => employeeApi.get(id).then((r) => r.data.data),
   })
@@ -104,21 +101,36 @@ export default function EmployeeDetailPage() {
     queryFn: () => salaryApi.listStructures({ employee_id: id }).then((r) => r.data?.data ?? []),
     enabled: activeTab === 'payroll',
   })
+  // Same maths as the Salary structure page: current lines only, % components resolved to rupees.
+  const salary = salaryBreakdown(salaryData ?? [])
+
+  // Exit & F&F lives on this screen (no separate module).
+  const canExits = can('exits.manage', 'exits.approve')
+  const { data: exitRecord } = useQuery({
+    queryKey: ['employee-exit', id],
+    queryFn: () => exitApi.forEmployee(id).then((r) => r.data.data),
+    enabled: canExits,
+  })
 
   const terminateMutation = useMutation({
     mutationFn: () => employeeApi.terminate(id),
     onSuccess: () => navigate('/employees'),
   })
 
+  const errorText = (err, fallback) => err?.response?.data?.message ?? fallback
+
   async function handleAvatarUpload(e) {
     const file = e.target.files?.[0]
     if (!file) return
     const fd = new FormData()
     fd.append('avatar', file)
+    setFileError(null)
     try {
       await employeeApi.uploadAvatar(id, fd)
       qc.invalidateQueries({ queryKey: ['employee', id] })
       qc.invalidateQueries({ queryKey: ['employees'] })
+    } catch (err) {
+      setFileError(errorText(err, 'The photo could not be uploaded. Use a JPG or PNG under the size limit and try again.'))
     } finally {
       e.target.value = ''
     }
@@ -131,22 +143,33 @@ export default function EmployeeDetailPage() {
     fd.append('file', file)
     fd.append('type', 'general')
     setUploading(true)
+    setFileError(null)
     try {
       await employeeApi.uploadDocument(id, fd)
       refetchDocs()
+    } catch (err) {
+      setFileError(errorText(err, `“${file.name}” could not be uploaded. Check the file type and size, then try again.`))
     } finally {
       setUploading(false)
       e.target.value = ''
     }
   }
 
-  async function handleDeleteDoc(mediaId) {
-    await employeeApi.deleteDocument(id, mediaId)
-    refetchDocs()
-  }
+  const deleteDoc = useMutation({
+    mutationFn: (mediaId) => employeeApi.deleteDocument(id, mediaId),
+    onSuccess: () => { setDeletingDoc(null); refetchDocs() },
+  })
 
   if (isLoading) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
-  if (!emp) return <p className="py-20 text-center text-slate-400">Employee not found.</p>
+  if (!emp && loadError && loadError.response?.status !== 404) return (
+    <div className="flex flex-col items-center gap-3 py-20 text-center">
+      <p role="alert" className="text-sm text-slate-600">{errorText(loadError, 'This profile could not be loaded. Check your connection and try again.')}</p>
+      <Button variant="secondary" onClick={() => refetchEmp()} disabled={fetchingEmp}>
+        {fetchingEmp ? 'Retrying…' : 'Retry'}
+      </Button>
+    </div>
+  )
+  if (!emp) return <p className="py-20 text-center text-slate-500">Employee not found.</p>
 
   const tenure = emp.date_of_joining
     ? Math.floor((now - new Date(emp.date_of_joining).getTime()) / (365.25 * 24 * 3600 * 1000) * 10) / 10
@@ -158,60 +181,58 @@ export default function EmployeeDetailPage() {
   const canManageSalary = can('payroll.manage')
   const canViewSalary = canManageSalary || can('payroll.view') || currentUser?.employee_id === emp.id
 
-  const TABS = canViewSalary && hasFeature('payroll')
-    ? [...BASE_TABS, { key: 'payroll', label: 'Payroll', icon: Wallet }]
-    : BASE_TABS
+  const TABS = [
+    ...(canViewSalary && hasFeature('payroll') ? [...BASE_TABS, { key: 'payroll', label: 'Payroll', icon: Wallet }] : BASE_TABS),
+    ...(exitRecord ? [{ key: 'exit', label: 'Exit & settlement', icon: UserX }] : []),
+  ]
 
   return (
     <div className="mx-auto max-w-7xl">
+      {fileError && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+          <span>{fileError}</span>
+          <IconButton icon={X} label="Dismiss" tone="danger" className="-my-1.5" onClick={() => setFileError(null)} />
+        </div>
+      )}
       {/* Breadcrumb bar */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <button
-          onClick={() => navigate('/employees')}
-          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[14px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
-        >
-          <ArrowLeft size={15} /> All Employees
-        </button>
+        {/* The list passes its filters along so this returns to the same view. */}
+        <Button variant="ghost" icon={ArrowLeft} onClick={() => navigate(`/employees${location.state?.listSearch ? `?${location.state.listSearch}` : ''}`)}>
+          All Employees
+        </Button>
         {!canManageEmployees && currentUser?.employee_id === emp.id && (
-          <button onClick={() => setEditingMine(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-[14px] font-semibold text-white shadow-xs transition-all hover:bg-blue-700">
-            <Pencil size={13} /> Update my details
-          </button>
+          <Button icon={Pencil} onClick={() => setEditingMine(true)}>Update my details</Button>
         )}
         {(canManageEmployees || can('attendance.manage') || (can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id)) && (
           <div className="flex flex-wrap gap-2">
             {can('users.manage') && emp.status !== 'terminated' && currentUser?.employee_id !== emp.id && (
-              <button
-                onClick={() => setResetting(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-              >
-                {emp.user_id ? <><KeyRound size={13} /> Reset password</> : <><UserPlus size={13} /> Create login</>}
-              </button>
+              <Button variant="secondary" icon={emp.user_id ? KeyRound : UserPlus} onClick={() => setResetting(true)}>
+                {emp.user_id ? 'Reset password' : 'Create login'}
+              </Button>
             )}
             {can('attendance.manage', 'employees.manage') && emp.status !== 'terminated' && (
-              <button
-                onClick={() => setSettingPin(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-              >
-                <Hash size={13} /> Punch PIN
-              </button>
+              <Button variant="secondary" icon={Hash} onClick={() => setSettingPin(true)}>Punch PIN</Button>
             )}
             {canManageEmployees && (
             <Link
               to={`/employees/${emp.id}/edit`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-[14px] font-semibold text-white shadow-xs transition-all hover:bg-blue-700 active:scale-[0.98]"
+              className={buttonClass()}
             >
-              <Pencil size={13} /> Edit Profile
+              <Pencil size={16} aria-hidden="true" /> Edit profile
             </Link>
             )}
-            {canManageEmployees && emp.status !== 'terminated' && (
-              <button
-                onClick={() => { if (window.confirm(`Terminate ${emp.first_name} ${emp.last_name}? Their status will be set to terminated.`)) terminateMutation.mutate() }}
-                disabled={terminateMutation.isPending}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 py-2 text-[14px] font-semibold text-rose-600 transition-all hover:bg-rose-50 disabled:opacity-40"
-              >
-                <UserX size={13} /> Terminate
-              </button>
+            {can('exits.manage') && emp.status !== 'terminated' && !exitRecord && (
+              <Button variant="secondary" icon={UserX} onClick={() => setInitiatingExit(true)}
+                className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800">
+                Initiate exit
+              </Button>
+            )}
+            {/* Legacy immediate termination, only for roles that can't run the exit flow. */}
+            {canManageEmployees && !can('exits.manage') && emp.status !== 'terminated' && (
+              <Button variant="secondary" icon={UserX} disabled={terminateMutation.isPending} onClick={() => setConfirmTerminate(true)}
+                className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800">
+                Terminate
+              </Button>
             )}
           </div>
         )}
@@ -232,21 +253,21 @@ export default function EmployeeDetailPage() {
         {/* ══ Left: profile sidebar ══════════════════════ */}
         <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
           {/* Identity card */}
-          <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
-            <div className="h-20 bg-gradient-to-r from-blue-700 to-blue-500" />
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="h-20 bg-brand-navy" />
             <div className="px-5 pb-5">
               <div className="relative -mt-10 mb-3 inline-block">
                 {emp.avatar_url ? (
                   <img src={emp.avatar_url} alt={emp.full_name}
                     className="h-20 w-20 rounded-xl border-4 border-white bg-white object-cover shadow-md" />
                 ) : (
-                  <div className="flex h-20 w-20 items-center justify-center rounded-xl border-4 border-white bg-gradient-to-br from-blue-500 to-indigo-600 text-2xl font-bold text-white shadow-md">
+                  <div className="flex h-20 w-20 items-center justify-center rounded-xl border-4 border-white bg-primary text-2xl font-bold text-white shadow-md">
                     {emp.first_name?.[0]}{emp.last_name?.[0]}
                   </div>
                 )}
                 {canManageEmployees && (
                   <>
-                    <button onClick={() => avatarInputRef.current?.click()}
+                    <button type="button" aria-label="Change photo" onClick={() => avatarInputRef.current?.click()}
                       className="absolute -bottom-1.5 -right-1.5 rounded-full bg-slate-900 p-1.5 text-white shadow-lg transition-transform hover:scale-110"
                       title="Change photo">
                       <Camera size={11} />
@@ -257,17 +278,12 @@ export default function EmployeeDetailPage() {
               </div>
 
               <h1 className="text-lg font-bold tracking-tight text-slate-900">{emp.first_name} {emp.last_name}</h1>
-              <p className="text-[14px] font-medium text-slate-500">{emp.designation?.title ?? 'No designation'}</p>
+              <p className="text-sm font-medium text-slate-500">{emp.designation?.title ?? 'No designation'}</p>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold capitalize ring-1 ring-inset',
-                  STATUS_PILL[emp.status] ?? 'bg-slate-50 text-slate-600 ring-slate-500/20'
-                )}>
-                  <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_DOT[emp.status] ?? 'bg-slate-400')} />
-                  {emp.status}
-                </span>
-                <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[12px] font-semibold text-slate-500">
+                <StatusPill status={emp.status} />
+                {exitRecord && exitRecord.status !== 'closed' && <ExitStatusPill status={exitRecord.status} />}
+                <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-semibold text-slate-500">
                   {emp.employee_code}
                 </span>
               </div>
@@ -275,13 +291,13 @@ export default function EmployeeDetailPage() {
               {/* Quick contact actions */}
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <a href={`mailto:${emp.email}`}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-[13px] font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700">
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-primary-soft hover:text-primary">
                   <Mail size={13} /> Email
                 </a>
                 <a href={emp.phone ? `tel:${emp.phone}` : undefined}
                   className={cn(
-                    'inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-[13px] font-semibold transition-colors',
-                    emp.phone ? 'text-slate-700 hover:bg-blue-50 hover:text-blue-700' : 'cursor-default text-slate-300'
+                    'inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold transition-colors',
+                    emp.phone ? 'text-slate-700 hover:bg-primary-soft hover:text-primary' : 'cursor-default text-slate-300'
                   )}>
                   <Phone size={13} /> Call
                 </a>
@@ -290,8 +306,8 @@ export default function EmployeeDetailPage() {
           </div>
 
           {/* At-a-glance card */}
-          <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
-            <p className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-slate-400">At a Glance</p>
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">At a Glance</p>
             <div className="space-y-3">
               <GlanceRow icon={Building2} label="Branch" value={emp.branch?.name} />
               <GlanceRow icon={UsersIcon} label="Department" value={emp.department?.name} />
@@ -308,18 +324,16 @@ export default function EmployeeDetailPage() {
 
           {/* Direct reports */}
           {(emp.direct_reports?.length ?? 0) > 0 && (
-            <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
-              <p className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Direct Reports · {emp.direct_reports.length}
               </p>
               <div className="space-y-1">
                 {emp.direct_reports.map((r) => (
                   <Link key={r.id} to={`/employees/${r.id}`}
-                    className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-blue-50/60">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-[11px] font-bold text-white">
-                      {r.first_name?.[0]}{r.last_name?.[0]}
-                    </span>
-                    <span className="text-[14px] font-medium text-slate-700 group-hover:text-blue-700">
+                    className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-primary-soft">
+                    <Avatar name={`${r.first_name ?? ''} ${r.last_name ?? ''}`.trim()} size="sm" />
+                    <span className="text-sm font-medium text-slate-700 group-hover:text-primary">
                       {r.first_name} {r.last_name}
                     </span>
                   </Link>
@@ -331,24 +345,7 @@ export default function EmployeeDetailPage() {
 
         {/* ══ Right: tabbed content ══════════════════════ */}
         <div className="min-w-0">
-          {/* Tabs */}
-          <div className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-sm">
-            {TABS.map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                onClick={() => setActiveTab(key)}
-                className={cn(
-                  'inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-[14px] font-semibold transition-all',
-                  activeTab === key
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
-                )}
-              >
-                <Icon size={14} />
-                {label}
-              </button>
-            ))}
-          </div>
+          <Tabs className="mb-5" tabs={TABS} value={activeTab} onChange={setActiveTab} />
 
           {/* ── Overview ── */}
           {activeTab === 'overview' && (
@@ -399,35 +396,26 @@ export default function EmployeeDetailPage() {
                 ]} />
               </DetailCard>
 
-              <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                      <Clock size={15} />
-                    </div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Work Shift</h3>
-                  </div>
-                  {canManageEmployees && (
-                    <button onClick={() => setShiftModalOpen(true)}
-                      className="text-[13px] font-semibold text-blue-600 hover:underline">
-                      {shiftAssignment ? 'Change Shift' : 'Assign Shift'}
-                    </button>
-                  )}
-                </div>
+              <Card padded={false}>
+                <CardHeader icon={Clock} title="Work Shift" actions={canManageEmployees && (
+                  <Button variant="ghost" size="sm" onClick={() => setShiftModalOpen(true)}>{shiftAssignment ? 'Change shift' : 'Assign shift'}</Button>
+                )} />
+                <div className="p-5">
                 {shiftAssignment ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1">
-                    <p className="text-[15px] font-bold text-slate-800">{shiftAssignment.shift.name}</p>
-                    <p className="text-[14px] text-slate-500">
-                      {shiftAssignment.shift.start_time?.slice(0, 5)} – {shiftAssignment.shift.end_time?.slice(0, 5)}
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                    <p className="text-sm font-bold text-slate-800">{shiftAssignment.shift.name}</p>
+                    <p className="text-sm text-slate-500">
+                      {clock12(shiftAssignment.shift.start_time)} – {clock12(shiftAssignment.shift.end_time)}
                     </p>
-                    <p className="text-[13px] text-slate-400">Since {fmtDate(shiftAssignment.effective_from)}</p>
+                    <p className="text-xs text-slate-500">Since {fmtDate(shiftAssignment.effective_from)}</p>
                   </div>
                 ) : (
-                  <p className="mt-2 text-[14px] text-slate-400">
+                  <p className="text-sm text-slate-500">
                     No shift assigned — attendance won't be checked for lateness until one is set.
                   </p>
                 )}
-              </div>
+                </div>
+              </Card>
 
               <div className="grid gap-5 xl:grid-cols-2">
                 <DetailCard icon={Landmark} title="Bank & Payment">
@@ -452,9 +440,9 @@ export default function EmployeeDetailPage() {
                 <div className="rounded-xl border border-amber-200/70 bg-amber-50/70 p-5">
                   <div className="mb-2 flex items-center gap-2">
                     <StickyNote size={14} className="text-amber-500" />
-                    <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-600">HR Notes — internal only</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-amber-600">HR Notes — internal only</p>
                   </div>
-                  <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-slate-700">{emp.notes}</p>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{emp.notes}</p>
                 </div>
               )}
             </div>
@@ -462,45 +450,36 @@ export default function EmployeeDetailPage() {
 
           {/* ── Documents ── */}
           {activeTab === 'documents' && (
-            <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
-              <div className="mb-4 flex items-center justify-between">
-                <SectionTitle icon={FolderOpen} title="Documents" />
-                {canManageEmployees && (
-                  <label className={cn(
-                    'inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-[14px] font-semibold text-white shadow-xs transition-all hover:bg-blue-700',
-                    uploading && 'cursor-not-allowed opacity-60'
-                  )}>
+            <Card padded={false}>
+              <CardHeader icon={FolderOpen} title="Documents" actions={canManageEmployees && (
+                  <label className={buttonClass({ className: cn('cursor-pointer focus-within:outline-2 focus-within:outline-ring', uploading && 'cursor-not-allowed opacity-60') })}>
                     {uploading ? <Spinner className="h-3.5 w-3.5 border-white border-t-transparent" /> : <Upload size={13} />}
                     Upload
-                    <input type="file" className="hidden" onChange={handleFileUpload} disabled={uploading} />
+                    <input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" className="sr-only" onChange={handleFileUpload} disabled={uploading} />
                   </label>
-                )}
-              </div>
-              <div className="space-y-2">
+              )} />
+              <div className="space-y-2 p-5">
                 {(Array.isArray(docsData) ? docsData : []).length === 0 && (
-                  <EmptyState icon={FolderOpen} text="No documents uploaded yet." />
+                  <EmptyState icon={FolderOpen} title="No documents uploaded yet." />
                 )}
                 {(Array.isArray(docsData) ? docsData : []).map((doc) => (
                   <div key={doc.id}
-                    className="group flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-3 transition-colors hover:border-blue-100 hover:bg-blue-50/40">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-500 shadow-sm">
+                    className="group flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-3 transition-colors hover:border-primary/20 hover:bg-primary-soft">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-primary shadow-sm">
                       <FileText size={15} />
                     </div>
                     <button type="button" onClick={() => openEmployeeDocument(emp.id, doc)}
-                      className="min-w-0 flex-1 truncate text-left text-[14px] font-medium text-slate-700 hover:text-blue-700 hover:underline">
+                      className="min-w-0 flex-1 truncate text-left text-sm font-medium text-slate-700 hover:text-primary hover:underline">
                       {doc.file_name}
                     </button>
-                    <span className="text-[12px] text-slate-400">{(doc.size / 1024).toFixed(1)} KB</span>
+                    <span className="text-xs text-slate-500">{(doc.size / 1024).toFixed(1)} KB</span>
                     {canManageEmployees && (
-                      <button onClick={() => handleDeleteDoc(doc.id)}
-                        className="rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-rose-50 hover:text-rose-500">
-                        <X size={14} />
-                      </button>
+                      <IconButton icon={X} tone="danger" label={`Delete ${doc.file_name}`} onClick={() => setDeletingDoc(doc)} />
                     )}
                   </div>
                 ))}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* ── Attendance ── */}
@@ -509,25 +488,20 @@ export default function EmployeeDetailPage() {
               icon={Clock}
               title="Recent Attendance"
               loading={loadingAttendance}
-              headers={['Date', 'Check In', 'Check Out', 'Hours', 'Status']}
               empty="No attendance records yet."
-              rows={(attendanceData?.data ?? []).map((a) => [
-                <span key="d" className="font-medium text-slate-800">{fmtDate(a.date)}</span>,
-                fmtTime(a.check_in),
-                fmtTime(a.check_out),
-                a.worked_minutes != null ? `${Math.round(a.worked_minutes / 60 * 10) / 10}h` : '—',
-                <div key="s" className="flex items-center gap-1.5">
-                  <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold capitalize ring-1 ring-inset', {
-                    'bg-emerald-50 text-emerald-700 ring-emerald-600/20': a.status === 'present',
-                    'bg-amber-50 text-amber-700 ring-amber-600/20': a.status === 'late',
-                    'bg-rose-50 text-rose-700 ring-rose-600/20': a.status === 'absent',
-                    'bg-blue-50 text-blue-700 ring-blue-600/20': a.status === 'half_day',
-                  })}>
-                    {a.status?.replace('_', ' ')}
-                  </span>
-                  {a.late_by_minutes > 0 && <span className="text-[11px] font-medium text-amber-600">+{a.late_by_minutes}m</span>}
-                </div>,
-              ])}
+              rows={attendanceData?.data ?? []}
+              columns={[
+                { key: 'date', label: 'Date', render: (a) => <span className="font-medium text-slate-800">{fmtDate(a.date)}</span> },
+                { key: 'check_in', label: 'Check In', render: (a) => fmtTime(a.check_in) },
+                { key: 'check_out', label: 'Check Out', render: (a) => fmtTime(a.check_out) },
+                { key: 'hours', label: 'Hours', render: (a) => (a.worked_minutes != null ? `${Math.round(a.worked_minutes / 60 * 10) / 10}h` : '—') },
+                { key: 'status', label: 'Status', render: (a) => (
+                  <div className="flex items-center gap-1.5">
+                    <StatusPill status={a.status} />
+                    {a.late_by_minutes > 0 && <span className="text-2xs font-medium text-amber-600">+{a.late_by_minutes}m</span>}
+                  </div>
+                ) },
+              ]}
             />
           )}
 
@@ -537,90 +511,85 @@ export default function EmployeeDetailPage() {
               icon={CalendarDays}
               title="Leave History"
               loading={loadingLeave}
-              headers={['Type', 'From', 'To', 'Days', 'Status', 'Reason']}
               empty="No leave records yet."
-              rows={(leaveData?.data ?? []).map((l) => [
-                <span key="t" className="font-medium text-slate-800">{l.leave_type?.name ?? '—'}</span>,
-                fmtDate(l.start_date),
-                fmtDate(l.end_date),
-                l.days_requested ?? '—',
-                <span key="s" className={cn('inline-flex rounded-full px-2.5 py-1 text-[12px] font-semibold capitalize ring-1 ring-inset', {
-                  'bg-emerald-50 text-emerald-700 ring-emerald-600/20': l.status === 'approved',
-                  'bg-amber-50 text-amber-700 ring-amber-600/20': l.status === 'pending',
-                  'bg-rose-50 text-rose-700 ring-rose-600/20': l.status === 'rejected',
-                  'bg-slate-50 text-slate-600 ring-slate-500/20': !['approved', 'pending', 'rejected'].includes(l.status),
-                })}>{l.status}</span>,
-                <span key="r" className="block max-w-[180px] truncate text-slate-500">{l.reason ?? '—'}</span>,
-              ])}
+              rows={leaveData?.data ?? []}
+              columns={[
+                { key: 'type', label: 'Type', render: (l) => <span className="font-medium text-slate-800">{l.leave_type?.name ?? '—'}</span> },
+                { key: 'from', label: 'From', render: (l) => fmtDate(l.start_date) },
+                { key: 'to', label: 'To', render: (l) => fmtDate(l.end_date) },
+                { key: 'days', label: 'Days', render: (l) => l.days_requested ?? '—' },
+                { key: 'status', label: 'Status', render: (l) => <StatusPill status={l.status} /> },
+                { key: 'reason', label: 'Reason', render: (l) => <span className="block max-w-[180px] truncate text-slate-500">{l.reason ?? '—'}</span> },
+              ]}
             />
           )}
 
           {/* ── Payroll ── */}
+          {activeTab === 'exit' && exitRecord && <ExitTab key={exitRecord.id} employee={emp} exit={exitRecord} />}
+
           {activeTab === 'payroll' && canViewSalary && (
             <div className="space-y-4">
               {canManageSalary && (
                 <div className="flex items-center justify-end">
-                  <Link to={`/employees/${id}/salary`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[14px] font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50">
-                    <Wallet size={13} /> Manage Salary Structure
+                  <Link to={`/employees/${id}/salary`} className={buttonClass({ variant: 'secondary' })}>
+                    <Wallet size={16} aria-hidden="true" /> Manage salary structure
                   </Link>
                 </div>
               )}
 
-              <div className="rounded-xl border border-slate-200/80 bg-white shadow-sm">
-                <div className="border-b border-slate-100 p-5 pb-4">
-                  <SectionTitle icon={Landmark} title="Salary Structure" />
-                </div>
+              <Card padded={false}>
+                <CardHeader icon={Landmark} title="Salary Structure" />
                 {loadingSalary ? (
                   <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div>
-                ) : !salaryData?.length ? (
-                  <EmptyState icon={Landmark} text="No salary structure configured yet." />
+                ) : !salary.current.length ? (
+                  <EmptyState icon={Landmark} title={salaryData?.length ? 'No salary lines are in effect today.' : 'No salary structure configured yet.'} />
                 ) : (
-                  <div className="p-5 pt-0">
+                  <div className="px-5 pb-5 pt-2">
                     <div className="divide-y divide-slate-50">
-                      {salaryData.map((s) => (
+                      {salary.current.map((s) => (
                         <div key={s.id} className="flex items-center justify-between py-2.5">
                           <div>
-                            <p className="text-[14px] font-semibold text-slate-800">{s.component?.name ?? '—'}</p>
-                            <p className="text-[12px] text-slate-400">
+                            <p className="text-sm font-semibold text-slate-800">{s.component?.name ?? '—'}</p>
+                            <p className="text-xs text-slate-500">
                               Effective {fmtDate(s.effective_from)}{s.effective_to ? ` – ${fmtDate(s.effective_to)}` : ''}
                             </p>
                           </div>
-                          <span className={cn('text-[13.5px] font-bold', s.component?.type === 'deduction' ? 'text-rose-600' : 'text-emerald-700')}>
-                            {s.component?.type === 'deduction' ? '−' : ''}₹{Number(s.amount ?? 0).toLocaleString()}
+                          <span className="text-right">
+                            <span className="block text-sm font-semibold tabular-nums text-slate-900">
+                              {s.component?.type === 'deduction' ? '−' : ''}{money(s.monthly)}
+                            </span>
+                            {s.component?.calculation_type === 'percentage' && (
+                              <span className="block text-xs text-slate-500">{Number(s.amount)}% of {s.component?.percentage_of === 'gross' ? 'gross' : 'basic'}</span>
+                            )}
                           </span>
                         </div>
                       ))}
                     </div>
                     <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <p className="text-[14px] font-bold text-slate-700">Net Monthly</p>
-                      <p className="text-[16px] font-extrabold text-slate-900">
-                        ₹{salaryData.reduce((sum, s) => sum + (s.component?.type === 'deduction' ? -Number(s.amount ?? 0) : Number(s.amount ?? 0)), 0).toLocaleString()}
-                      </p>
+                      <div>
+                        <p className="text-sm font-bold text-slate-700">Net monthly</p>
+                        <p className="text-xs text-slate-500">Gross {money(salary.summary.gross)} − fixed deductions. Statutory deductions are worked out in payroll.</p>
+                      </div>
+                      <p className="text-base font-bold tabular-nums text-slate-900">{money(salary.summary.net)}</p>
                     </div>
                   </div>
                 )}
-              </div>
+              </Card>
 
               <DataTableCard
                 icon={Wallet}
                 title="Payslips"
                 loading={loadingPayroll}
-                headers={['Period', 'Gross Pay', 'Deductions', 'Net Pay', 'Status', '']}
                 empty="No payslips generated yet."
-                rows={(payslipData?.data ?? []).map((p) => [
-                  <span key="p" className="font-medium text-slate-800">
-                    {p.payroll_run?.month ? new Date(p.payroll_run.year, p.payroll_run.month - 1).toLocaleString('default', { month: 'long', year: 'numeric' }) : '—'}
-                  </span>,
-                  `₹${Number(p.gross_pay ?? 0).toLocaleString()}`,
-                  <span key="d" className="text-rose-600">₹{Number(p.total_deductions ?? 0).toLocaleString()}</span>,
-                  <span key="n" className="font-bold text-emerald-700">₹{Number(p.net_pay ?? 0).toLocaleString()}</span>,
-                  <span key="s" className={cn('inline-flex rounded-full px-2.5 py-1 text-[12px] font-semibold capitalize ring-1 ring-inset',
-                    p.status === 'paid' ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' : 'bg-amber-50 text-amber-700 ring-amber-600/20'
-                  )}>{p.status}</span>,
-                  <button key="l" onClick={() => openPayslipPdf(p.id).catch(() => {})}
-                    className="text-[13px] font-semibold text-blue-600 hover:underline">PDF</button>,
-                ])}
+                rows={payslipData?.data ?? []}
+                columns={[
+                  { key: 'period', label: 'Period', render: (p) => <span className="font-medium text-slate-800">{p.payroll_run?.month ? monthLabel(p.payroll_run.month, p.payroll_run.year) : '—'}</span> },
+                  { key: 'gross', label: 'Gross Pay', align: 'right', render: (p) => money(p.gross_pay ?? 0) },
+                  { key: 'deductions', label: 'Deductions', align: 'right', render: (p) => money(p.total_deductions ?? 0) },
+                  { key: 'net', label: 'Net Pay', align: 'right', render: (p) => <span className="font-semibold text-slate-900">{money(p.net_pay ?? 0)}</span> },
+                  { key: 'status', label: 'Status', render: (p) => <StatusPill status={p.status} /> },
+                  { key: 'pdf', label: '', align: 'right', render: (p) => <Button variant="ghost" size="sm" onClick={() => openPayslipPdf(p.id).catch(() => {})}>PDF</Button> },
+                ]}
               />
             </div>
           )}
@@ -638,6 +607,28 @@ export default function EmployeeDetailPage() {
           }}
         />
       )}
+
+      {deletingDoc && (
+        <ConfirmDialog danger title="Delete this document?"
+          message={`“${deletingDoc.file_name}” will be permanently deleted from ${emp.first_name}'s profile.`}
+          confirmLabel="Delete" isPending={deleteDoc.isPending} error={deleteDoc.error}
+          onConfirm={() => deleteDoc.mutate(deletingDoc.id)} onCancel={() => { setDeletingDoc(null); deleteDoc.reset() }} />
+      )}
+      {initiatingExit && (
+        <InitiateExitModal employee={emp} onClose={() => setInitiatingExit(false)}
+          onDone={() => {
+            setInitiatingExit(false)
+            qc.invalidateQueries({ queryKey: ['employee-exit', id] })
+            qc.invalidateQueries({ queryKey: ['employee', id] })
+            setActiveTab('exit')
+          }} />
+      )}
+      {confirmTerminate && (
+        <ConfirmDialog danger title={`Terminate ${emp.first_name} ${emp.last_name}?`}
+          message="Their status will be set to terminated and they will no longer appear in active lists or payroll."
+          confirmLabel="Terminate" isPending={terminateMutation.isPending} error={terminateMutation.error}
+          onConfirm={() => terminateMutation.mutate()} onCancel={() => { setConfirmTerminate(false); terminateMutation.reset() }} />
+      )}
     </div>
   )
 }
@@ -646,7 +637,7 @@ export default function EmployeeDetailPage() {
 
 function AssignShiftModal({ employee, current, onClose, onSaved }) {
   const [shiftId, setShiftId] = useState(current?.shift_id ?? '')
-  const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().slice(0, 10))
+  const [effectiveFrom, setEffectiveFrom] = useState(todayISO())
 
   const { data: shifts } = useQuery({
     queryKey: ['shifts', employee.branch_id],
@@ -664,54 +655,32 @@ function AssignShiftModal({ employee, current, onClose, onSaved }) {
     mutation.mutate()
   }
 
-  const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[14px] shadow-xs text-slate-900 outline-none transition-all focus:border-blue-500 focus:ring-3 focus:ring-blue-500/15'
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative w-full max-w-sm rounded-xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 className="font-semibold text-slate-900">{current ? 'Change' : 'Assign'} Shift</h2>
-          <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X size={16} /></button>
-        </div>
+    <Modal size="sm" title={`${current ? 'Change' : 'Assign'} shift`} onClose={onClose}
+      footer={<>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="assign-shift-form" loading={mutation.isPending} disabled={!shiftId}>Save</Button>
+      </>}>
+      <form id="assign-shift-form" onSubmit={submit} className="space-y-4">
+        <ErrorBanner error={mutation.error} message={mutation.error && !mutation.error.response?.data?.message ? 'Could not assign the shift.' : undefined} />
 
-        <form onSubmit={submit} className="space-y-4 p-5">
-          {mutation.isError && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[14px] text-rose-600">
-              {mutation.error?.response?.data?.message ?? 'Could not assign the shift.'}
-            </div>
+        <Field label="Shift" required>
+          <Select required value={shiftId} onChange={(e) => setShiftId(e.target.value)}>
+            <option value="">Select a shift…</option>
+            {(Array.isArray(shifts) ? shifts : []).map((s) => (
+              <option key={s.id} value={s.id}>{s.name} ({clock12(s.start_time)} – {clock12(s.end_time)})</option>
+            ))}
+          </Select>
+          {(Array.isArray(shifts) ? shifts : []).length === 0 && (
+            <p className="mt-1 text-xs text-amber-600">No shifts exist for this branch yet — create one in Shift Settings first.</p>
           )}
+        </Field>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Shift <span className="text-rose-500">*</span></label>
-            <Select required value={shiftId} onChange={(e) => setShiftId(e.target.value)} className={field}>
-              <option value="">Select a shift…</option>
-              {(Array.isArray(shifts) ? shifts : []).map((s) => (
-                <option key={s.id} value={s.id}>{s.name} ({s.start_time?.slice(0, 5)}–{s.end_time?.slice(0, 5)})</option>
-              ))}
-            </Select>
-            {(Array.isArray(shifts) ? shifts : []).length === 0 && (
-              <p className="mt-1 text-[12px] text-amber-600">No shifts exist for this branch yet — create one in Shift Settings first.</p>
-            )}
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Effective From</label>
-            <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className={field} />
-            {current && <p className="mt-1 text-[12px] text-slate-400">The current shift will end the day before this date.</p>}
-          </div>
-
-          <div className="flex justify-end gap-3 pt-1">
-            <button type="button" onClick={onClose}
-              className="rounded-xl border px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-            <button type="submit" disabled={mutation.isPending || !shiftId}
-              className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60">
-              {mutation.isPending ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <Field label="Effective from" hint={current ? 'The current shift will end the day before this date.' : undefined}>
+          <Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+        </Field>
+      </form>
+    </Modal>
   )
 }
 
@@ -722,36 +691,23 @@ function GlanceRow({ icon: Icon, label, value, sub, link, capitalize }) {
         <Icon size={13} />
       </div>
       <div className="min-w-0">
-        <p className="text-[12px] text-slate-400">{label}</p>
-        <p className={cn('truncate text-[14px] font-semibold text-slate-800', capitalize && 'capitalize', link && 'text-blue-600')}>
+        <p className="text-xs text-slate-500">{label}</p>
+        <p className={cn('truncate text-sm font-semibold text-slate-800', capitalize && 'capitalize', link && 'text-primary')}>
           {value ?? '—'}
         </p>
-        {sub && <p className="text-[12px] text-slate-400">{sub}</p>}
+        {sub && <p className="text-xs text-slate-500">{sub}</p>}
       </div>
     </div>
   )
-  return link ? <Link to={link} className="block rounded-lg transition-colors hover:bg-blue-50/50">{content}</Link> : content
-}
-
-function SectionTitle({ icon: Icon, title }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-        <Icon size={15} />
-      </div>
-      <h2 className="text-[16px] font-bold tracking-tight text-slate-900">{title}</h2>
-    </div>
-  )
+  return link ? <Link to={link} className="block rounded-lg transition-colors hover:bg-primary-soft">{content}</Link> : content
 }
 
 function DetailCard({ icon, title, children }) {
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
-      <div className="mb-4 border-b border-slate-100 pb-3.5">
-        <SectionTitle icon={icon} title={title} />
-      </div>
-      {children}
-    </div>
+    <Card padded={false}>
+      <CardHeader icon={icon} title={title} />
+      <div className="p-5">{children}</div>
+    </Card>
   )
 }
 
@@ -760,8 +716,8 @@ function FieldGrid({ fields, cols = 2 }) {
     <dl className={cn('grid gap-x-8 gap-y-4', cols === 2 && 'sm:grid-cols-2')}>
       {fields.map(([label, value, capitalize]) => (
         <div key={label}>
-          <dt className="text-[12px] font-semibold uppercase tracking-wider text-slate-400">{label}</dt>
-          <dd className={cn('mt-1 text-[13.5px] font-medium text-slate-800 break-words', capitalize && value && 'capitalize', !value && 'font-normal text-slate-300')}>
+          <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
+          <dd className={cn('mt-1 text-xs font-medium text-slate-800 break-words', capitalize && value && 'capitalize', !value && 'font-normal text-slate-300')}>
             {value || 'Not added'}
           </dd>
         </div>
@@ -770,45 +726,13 @@ function FieldGrid({ fields, cols = 2 }) {
   )
 }
 
-function EmptyState({ icon: Icon, text }) {
+function DataTableCard({ icon, title, loading, columns, rows, empty }) {
   return (
-    <div className="flex flex-col items-center py-10 text-center">
-      <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-50 text-slate-300">
-        <Icon size={20} />
-      </div>
-      <p className="text-[14px] text-slate-400">{text}</p>
-    </div>
-  )
-}
-
-function DataTableCard({ icon, title, loading, headers, rows, empty }) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm">
-      <div className="border-b border-slate-100 p-5 pb-4">
-        <SectionTitle icon={icon} title={title} />
-      </div>
-      {loading ? (
-        <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div>
-      ) : rows.length === 0 ? (
-        <EmptyState icon={icon} text={empty} />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50/70 text-left text-[12px] font-semibold uppercase tracking-wider text-slate-400">
-                {headers.map((h, i) => <th key={i} className="px-5 py-3">{h}</th>)}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-50">
-              {rows.map((cells, i) => (
-                <tr key={i} className="transition-colors hover:bg-blue-50/30">
-                  {cells.map((c, j) => <td key={j} className="px-5 py-3.5 text-[14px] text-slate-600">{c}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <Card padded={false} className="overflow-hidden">
+      <CardHeader icon={icon} title={title} />
+      {loading
+        ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div>
+        : <Table columns={columns} rows={rows} empty={<EmptyState icon={icon} title={empty} />} />}
+    </Card>
   )
 }

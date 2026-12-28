@@ -8,13 +8,14 @@ import {
 import { billingApi, FEATURE_LABELS, DEFAULT_CYCLES, CYCLE_NOUN, planPrice } from '@/lib/api/billing'
 import { apiError } from '@/lib/api/axios'
 import { useAuthStore } from '@/store/authStore'
-import { money } from '@/lib/format'
+import { money, dateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
 import { Button, Field, Input, Select, Textarea, ErrorBanner } from '@/components/ui/kit'
 import CycleToggle from '@/components/billing/CycleToggle'
 import logoIcon from '@/assets/brand/icon.png'
 import logoFull from '@/assets/brand/logo-full.png'
+import { INDIA_STATES } from '@/lib/indiaStates'
 
 const STEPS = [
   { title: 'Admin account', hint: 'Create your primary login.' },
@@ -23,14 +24,10 @@ const STEPS = [
   { title: 'Ready to go', hint: 'Review and launch.' },
 ]
 
-const PLAN_ICONS = { starter: Zap, growth: Rocket, enterprise: Crown }
+const PLAN_ICONS = { free: Gift, starter: Zap, growth: Rocket, enterprise: Crown }
+const FREE = 'free'
 
-const STATES = [
-  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand',
-  'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan',
-  'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh',
-  'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry',
-]
+const STATES = INDIA_STATES
 
 const DRAFT_KEY = 'hrms-signup-draft'
 const EMPTY = {
@@ -70,8 +67,8 @@ export default function SignupPage() {
   })
   const cycles = config?.cycles?.length ? config.cycles : DEFAULT_CYCLES
 
-  // Until a plan is picked, the trial plan is pre-selected.
-  const defaultPlan = config?.plans?.find((p) => p.code === config.trial_plan)?.code ?? config?.plans?.[0]?.code ?? ''
+  // Until a plan is picked, Free is pre-selected: sign up free, upgrade later.
+  const defaultPlan = config?.plans?.find((p) => p.code === FREE)?.code ?? config?.plans?.find((p) => p.code === config.trial_plan)?.code ?? config?.plans?.[0]?.code ?? ''
   const form = formState.plan_code ? formState : { ...formState, plan_code: defaultPlan }
 
   // Keep progress across a refresh (never the password).
@@ -105,7 +102,7 @@ export default function SignupPage() {
       const { user, token, branches, company, features, subscription } = res.data.data
       try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ }
       setAuth(user, token, branches ?? [], { company, features, subscription })
-      navigate('/settings/quick-setup', { replace: true })
+      navigate('/setup', { replace: true })
     },
     onError: (err) => {
       const data = err.response?.data
@@ -175,12 +172,12 @@ export default function SignupPage() {
                 ? <Button type="button" variant="secondary" size="lg" icon={ArrowLeft} onClick={() => setStep(step - 1)}>Back</Button>
                 : <p className="text-sm text-slate-500">Have an account? <Link to="/login" className="font-semibold text-blue-600 hover:underline">Sign in</Link></p>}
               <Button type="submit" size="lg" disabled={!canContinue} loading={signup.isPending} className="min-w-[150px]">
-                {step < STEPS.length - 1 ? <>Continue <ArrowRight size={16} /></> : <>Start free trial <Rocket size={16} /></>}
+                {step < STEPS.length - 1 ? <>Continue <ArrowRight size={16} /></> : form.plan_code === FREE ? 'Create free account' : <>Start free trial <Rocket size={16} /></>}
               </Button>
             </div>
           </form>
         </div>
-        <p className="pb-6 text-center text-xs text-slate-400">© {new Date().getFullYear()} PeopleNex HRMS · Powered by Sysnac</p>
+        <p className="pb-6 text-center text-xs text-slate-500">© {new Date().getFullYear()} PeopleNex HRMS · Powered by Sysnac</p>
       </main>
     </div>
   )
@@ -188,9 +185,7 @@ export default function SignupPage() {
 
 function StepRail({ step, trialDays, onJump }) {
   return (
-    <aside className="relative hidden w-[38%] max-w-[520px] flex-col justify-between overflow-hidden bg-gradient-to-br from-brand-navy via-[#0b2a5c] to-blue-800 p-10 text-white lg:flex">
-      <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-blue-400/10 blur-2xl" />
-      <div className="pointer-events-none absolute -bottom-40 -left-24 h-[28rem] w-[28rem] rounded-full bg-cyan-400/10 blur-3xl" />
+    <aside className="relative hidden w-[38%] max-w-[520px] flex-col justify-between gap-10 bg-brand-navy p-10 text-white lg:flex [&>*]:shrink-0">
       <div className="relative flex items-center gap-2.5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white"><img src={logoIcon} alt="" className="h-6 w-6" /></span>
         <span className="text-lg font-semibold tracking-tight">PeopleNex <span className="font-normal text-blue-200">HRMS</span></span>
@@ -209,12 +204,12 @@ function StepRail({ step, trialDays, onJump }) {
                 <button type="button" onClick={() => onJump(i)} disabled={!done}
                   className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-1 transition-colors',
                     done ? 'bg-emerald-500/20 text-emerald-300 ring-emerald-400/60 hover:bg-emerald-500/30'
-                      : current ? 'bg-white text-blue-700 ring-white shadow-lg shadow-blue-900/40' : 'bg-white/5 text-blue-200/60 ring-white/15')}>
+                      : current ? 'bg-white text-blue-700 ring-white shadow-sm' : 'bg-white/5 text-blue-200/60 ring-white/15')}>
                   {done ? <Check size={16} /> : i + 1}
                 </button>
                 <div className={cn('pt-1', !done && !current && 'opacity-50')}>
-                  <p className="text-[16px] font-semibold">{s.title}</p>
-                  <p className="text-[14px] text-blue-200">{s.hint}</p>
+                  <p className="text-base font-semibold">{s.title}</p>
+                  <p className="text-sm text-blue-200">{s.hint}</p>
                 </div>
               </li>
             )
@@ -222,9 +217,9 @@ function StepRail({ step, trialDays, onJump }) {
         </ol>
       </div>
 
-      <div className="relative flex items-center gap-2.5 rounded-xl bg-white/10 px-4 py-3 text-[14px] text-blue-100 ring-1 ring-white/15">
+      <div className="relative flex items-center gap-2.5 rounded-xl bg-white/10 px-4 py-3 text-sm text-blue-100 ring-1 ring-white/15">
         <Gift size={18} className="shrink-0 text-emerald-300" />
-        <span><span className="font-semibold text-white">{trialDays}-day free trial</span> on every plan · no card needed today</span>
+        <span><span className="font-semibold text-white">Free for small teams.</span> Every paid feature free for {trialDays} days, no card needed.</span>
       </div>
     </aside>
   )
@@ -289,10 +284,10 @@ function AccountStep({ form, set, verified, onVerified, onResetVerification }) {
           </Field>
         </div>
 
-        <Field label="Work email" required error={sendCode.error ? apiError(sendCode.error) : undefined}>
+        <Field label="Work email" htmlFor="signup-email" required error={sendCode.error ? apiError(sendCode.error) : undefined}>
           <div className="flex gap-2">
             <div className="flex-1">
-              <IconInput icon={Mail} type="email" value={form.email} autoComplete="email" placeholder="you@company.com" readOnly={verified}
+              <IconInput id="signup-email" icon={Mail} type="email" value={form.email} autoComplete="email" placeholder="you@company.com" readOnly={verified}
                 className={cn(verified && 'border-emerald-300 bg-emerald-50/40')}
                 onChange={(e) => { set({ email: e.target.value }); setSent(null) }} />
             </div>
@@ -308,12 +303,12 @@ function AccountStep({ form, set, verified, onVerified, onResetVerification }) {
         </Field>
 
         {verified && (
-          <p className="-mt-1 flex items-center gap-1.5 text-[14px] font-medium text-emerald-600"><CheckCircle2 size={16} /> Email verified</p>
+          <p className="-mt-1 flex items-center gap-1.5 text-sm font-medium text-emerald-600"><CheckCircle2 size={16} /> Email verified</p>
         )}
 
         {awaitingCode && (
           <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
-            <p className="text-[14px] text-slate-700">We sent a 6-digit code to <span className="font-semibold">{sent.email}</span>. It expires in 10 minutes.</p>
+            <p className="text-sm text-slate-700">We sent a 6-digit code to <span className="font-semibold">{sent.email}</span>. It expires in 10 minutes.</p>
             {sent.devCode && <p className="mt-1 text-xs text-amber-700">Development mode — your code is <span className="font-mono font-semibold">{sent.devCode}</span></p>}
             <div className="mt-3 flex gap-2">
               <Input value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="••••••" autoFocus
@@ -326,12 +321,12 @@ function AccountStep({ form, set, verified, onVerified, onResetVerification }) {
           </div>
         )}
 
-        <Field label="Password" required hint="At least 8 characters, with letters and numbers.">
+        <Field label="Password" htmlFor="signup-password" required hint="At least 8 characters, with letters and numbers.">
           <div className="relative">
-            <IconInput icon={Lock} type={showPassword ? 'text' : 'password'} value={form.password} autoComplete="new-password" className="pr-10"
+            <IconInput id="signup-password" icon={Lock} type={showPassword ? 'text' : 'password'} value={form.password} autoComplete="new-password" className="pr-10"
               onChange={(e) => set({ password: e.target.value })} />
             <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600">
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-600">
               {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
@@ -368,7 +363,7 @@ function WorkspaceStep({ form, set, industries }) {
           </Field>
           <Field label="Contact phone">
             <div className="flex">
-              <span className="flex h-10 items-center gap-1.5 rounded-l-lg border border-r-0 border-slate-200 bg-slate-50 px-3 text-[14px] text-slate-600">
+              <span className="flex h-10 items-center gap-1.5 rounded-l-lg border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">
                 <Phone size={14} className="text-slate-400" />+91
               </span>
               <Input className="h-10 rounded-l-none" inputMode="tel" value={form.company_phone} placeholder="98765 43210"
@@ -401,18 +396,21 @@ function PlanStep({ form, set, plans, cycles, trialPlan, trialDays }) {
   const cycle = cycles.find((c) => c.key === form.billing_cycle) ?? cycles[0]
   return (
     <>
-      <StepHeading title="Choose your plan" subtitle={`Every plan starts with a ${trialDays}-day free trial. Switch or cancel any time.`} />
+      <StepHeading title="Choose your plan" subtitle={`Whichever you pick, your first ${trialDays} days include every Growth feature. Start on Free and upgrade when you need payroll, the mobile app or more people.`} />
       <CycleToggle cycles={cycles} value={cycle.key} onChange={(key) => set({ billing_cycle: key })} className="mb-5" />
       <div className="space-y-3">
-        {plans.map((p) => {
+        {plans.map((p, i) => {
+          // Each tier lists only what it adds to the one before, so the step up is easy to see.
+          const prev = plans[i - 1]
+          const added = p.features.filter((f) => FEATURE_LABELS[f] && !prev?.features.includes(f))
           const selected = form.plan_code === p.code
           const price = planPrice(p, cycle)
           const Icon = PLAN_ICONS[p.code] ?? Zap
           const limits = p.limits ?? {}
           return (
             <button key={p.code} type="button" onClick={() => set({ plan_code: p.code })}
-              className={cn('relative w-full rounded-2xl border bg-white p-5 text-left transition-all',
-                selected ? 'border-blue-500 shadow-md ring-2 ring-blue-500/20' : 'border-slate-200 hover:border-slate-300 hover:shadow-sm')}>
+              className={cn('relative w-full rounded-xl border bg-white p-5 text-left transition-all',
+                selected ? 'border-primary ring-2 ring-primary/20' : 'border-slate-200 hover:border-slate-300')}>
               <div className="flex items-start gap-4">
                 <div className={cn('relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500')}>
                   <Icon size={20} />
@@ -425,26 +423,33 @@ function PlanStep({ form, set, plans, cycles, trialPlan, trialDays }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <p className="text-lg font-semibold text-slate-900">{p.name}</p>
-                    {p.code === trialPlan && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700 ring-1 ring-blue-600/20">Most popular</span>}
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[12px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20">{trialDays} days free</span>
+                    {p.code === trialPlan && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-600/20">Most popular</span>}
+                    {p.code === FREE
+                      ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">Free forever</span>
+                      : <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">{trialDays} days free</span>}
                   </div>
-                  <p className="mt-0.5 text-[14px] text-slate-500">{p.description}</p>
+                  <p className="mt-0.5 text-sm text-slate-500">{p.description}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{money(price.perMonth)}<span className="text-xs font-medium text-slate-400">/mo</span></p>
-                  {cycle.discount_percent > 0 && <p className="text-xs text-slate-400 line-through tabular-nums">{money(price.listPerMonth)}/mo</p>}
+                  <p className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{money(price.perMonth)}<span className="text-xs font-medium text-slate-500">/mo</span></p>
+                  {cycle.discount_percent > 0 && <p className="text-xs text-slate-500 line-through tabular-nums">{money(price.listPerMonth)}/mo</p>}
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-1.5 pl-[60px]">
-                {p.features.filter((f) => FEATURE_LABELS[f]).map((f) => (
-                  <span key={f} className={cn('rounded-md px-2 py-1 text-[12px] font-medium', selected ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600')}>{FEATURE_LABELS[f]}</span>
+              {prev && <p className="mt-4 pl-[60px] text-xs font-medium text-slate-600">Everything in {prev.name}, plus</p>}
+              <div className={cn('flex flex-wrap gap-1.5 pl-[60px]', prev ? 'mt-2' : 'mt-4')}>
+                {added.map((f) => (
+                  <span key={f} className={cn('rounded-md px-2 py-1 text-xs font-medium', selected ? 'bg-blue-50 text-blue-800' : 'bg-slate-100 text-slate-600')}>{FEATURE_LABELS[f]}</span>
                 ))}
               </div>
               <p className="mt-3 pl-[60px] text-xs text-slate-500">
-                {cycle.months > 1 && <><span className="font-medium text-slate-700">{money(price.perPeriod)}</span> billed every {CYCLE_NOUN[cycle.key]} · </>}
-                Includes {p.included_employees} employees, then {money(p.per_employee_price)}/employee/month ·{' '}
-                {limits.branches ? `${limits.branches} branch${limits.branches > 1 ? 'es' : ''}` : 'unlimited branches'} · + GST
+                {p.code === FREE
+                  ? <>Up to {limits.employees} employees · {limits.branches} branch · web only, the mobile app comes with paid plans</>
+                  : <>
+                    {cycle.months > 1 && <><span className="font-medium text-slate-700">{money(price.perPeriod)}</span> billed every {CYCLE_NOUN[cycle.key]} · </>}
+                    Includes {p.included_employees} employees, then {money(p.per_employee_price)}/employee/month ·{' '}
+                    {limits.branches ? `${limits.branches} branch${limits.branches > 1 ? 'es' : ''}` : 'unlimited branches'} · + GST
+                  </>}
               </p>
             </button>
           )
@@ -454,9 +459,36 @@ function PlanStep({ form, set, plans, cycles, trialPlan, trialDays }) {
   )
 }
 
+function FreeReview({ form, trialDays, onEdit }) {
+  return (
+    <>
+      <StepHeading title="Confirm & launch" subtitle={<>Review your details for <span className="font-semibold text-slate-700">{form.company_name}</span>.</>} />
+      <div className="rounded-xl border border-slate-200 bg-white px-5 py-2 shadow-sm">
+        <div className="divide-y divide-slate-100">
+          <ReviewRow label="Admin" onEdit={() => onEdit(0)}>{`${form.first_name} ${form.last_name}`.trim()}</ReviewRow>
+          <ReviewRow label="Email"><span className="flex items-center gap-1.5">{form.email.trim().toLowerCase()}<ShieldCheck size={14} className="text-emerald-500" /></span></ReviewRow>
+          <ReviewRow label="Workspace" onEdit={() => onEdit(1)}>{form.company_name}</ReviewRow>
+          <ReviewRow label="Plan" tone="text-blue-700" onEdit={() => onEdit(2)}>Free</ReviewRow>
+          <div className="flex items-center justify-between py-3">
+            <span className="text-base font-semibold text-slate-900">Due today</span>
+            <span className="text-2xl font-semibold text-emerald-600">₹0</span>
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <Gift size={18} className="mt-0.5 shrink-0 text-emerald-600" />
+        <p>
+          <span className="font-semibold">For {trialDays} days you get every Growth feature</span>: payroll, the mobile app and up to 10 branches.
+          Afterwards you stay on Free, with nothing to pay and every record kept. Upgrade any time from Plan & billing.
+        </p>
+      </div>
+    </>
+  )
+}
+
 function ReviewRow({ label, children, tone, onEdit }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2.5 text-[15px]">
+    <div className="flex items-center justify-between gap-4 py-2.5 text-sm">
       <span className="text-slate-500">{label}</span>
       <span className={cn('flex items-center gap-2 text-right font-medium', tone ?? 'text-slate-900')}>
         {children}
@@ -470,14 +502,15 @@ function ReviewRow({ label, children, tone, onEdit }) {
 
 function ReviewStep({ form, plan, cycle, trialDays, gstRate, onEdit }) {
   const [now] = useState(() => Date.now())
+  if (plan.code === FREE) return <FreeReview form={form} trialDays={trialDays} onEdit={onEdit} />
   const price = planPrice(plan, cycle)
   const gst = Math.round(price.perPeriod * gstRate) / 100
-  const firstCharge = new Date(now + trialDays * 86400000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+  const firstCharge = dateLabel(new Date(now + trialDays * 86400000), { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (
     <>
       <StepHeading title="Confirm & launch" subtitle={<>Review your details for <span className="font-semibold text-slate-700">{form.company_name}</span>.</>} />
-      <div className="rounded-2xl border border-slate-200 bg-white px-5 py-2 shadow-xs">
+      <div className="rounded-xl border border-slate-200 bg-white px-5 py-2 shadow-sm">
         <div className="divide-y divide-slate-100">
           <div>
             <ReviewRow label="Admin" onEdit={() => onEdit(0)}>{`${form.first_name} ${form.last_name}`.trim()}</ReviewRow>
@@ -491,15 +524,15 @@ function ReviewStep({ form, plan, cycle, trialDays, gstRate, onEdit }) {
             <ReviewRow label={`GST (${gstRate}%)`}>{money(gst, { paise: true })}</ReviewRow>
           </div>
           <div>
-            <ReviewRow label={<>Due on {firstCharge} <span className="text-xs text-slate-400">incl. GST</span></>}>{money(price.perPeriod + gst, { paise: true })}</ReviewRow>
+            <ReviewRow label={<>Due on {firstCharge} <span className="text-xs text-slate-500">incl. GST</span></>}>{money(price.perPeriod + gst, { paise: true })}</ReviewRow>
             <div className="flex items-center justify-between py-3">
-              <span className="text-[16px] font-semibold text-slate-900">Due today</span>
+              <span className="text-base font-semibold text-slate-900">Due today</span>
               <span className="text-2xl font-semibold text-emerald-600">₹0</span>
             </div>
           </div>
         </div>
       </div>
-      <div className="mt-4 flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[14px] text-emerald-900">
+      <div className="mt-4 flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
         <Gift size={18} className="mt-0.5 shrink-0 text-emerald-600" />
         <p>
           <span className="font-semibold">Your first {trialDays} days are free.</span> Nothing is charged today. We’ll email an invoice when the trial

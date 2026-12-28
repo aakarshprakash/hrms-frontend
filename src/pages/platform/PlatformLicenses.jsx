@@ -5,6 +5,7 @@ import { billingApi } from '@/lib/api/billing'
 import { platformApi } from '@/lib/api/platform'
 import { money, dateLabel } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import {
   Card, CardHeader, StatCard, Table, StatusPill, EmptyState, Pagination, Button, IconButton, Input, Select, Field, Modal, Textarea, Toggle, Tabs, ErrorBanner,
 } from '@/components/ui/kit'
@@ -22,6 +23,7 @@ export default function PlatformLicenses() {
   const [filters, setFilters] = useState({ status: '', search: '', page: 1 })
   const [creating, setCreating] = useState(false)
   const [issued, setIssued] = useState(null)
+  const [revoking, setRevoking] = useState(null)
   const set = (patch) => setFilters((f) => ({ ...f, page: 1, ...patch }))
 
   const { data, isLoading } = useQuery({
@@ -62,20 +64,20 @@ export default function PlatformLicenses() {
             <Table rows={data?.data ?? []} empty={<EmptyState icon={KeyRound} title="No licence keys yet" description="Generate one after a customer pays by bank transfer, UPI or cheque." />}
               columns={[
                 { key: 'key', label: 'Key', render: (k) => <KeyCell value={k.key} /> },
-                { key: 'plan', label: 'Plan', render: (k) => <span>{k.plan?.name} <span className="text-xs text-slate-400">· {k.months} mo</span></span> },
-                { key: 'org', label: 'Organisation', render: (k) => k.redeemed_company?.name ?? k.company?.name ?? <span className="text-slate-400">Any</span> },
+                { key: 'plan', label: 'Plan', render: (k) => <span>{k.plan?.name} <span className="text-xs text-slate-500">· {k.months} mo</span></span> },
+                { key: 'org', label: 'Organisation', render: (k) => k.redeemed_company?.name ?? k.company?.name ?? <span className="text-slate-500">Any</span> },
                 { key: 'amount', label: 'Received', align: 'right', render: (k) => (
-                  <div>{money(k.amount)}<p className="text-xs text-slate-400">{METHODS[k.payment_method]?.split(' (')[0] ?? ''}{k.payment_reference ? ` · ${k.payment_reference}` : ''}</p></div>
+                  <div>{money(k.amount)}<p className="text-xs text-slate-500">{METHODS[k.payment_method]?.split(' (')[0] ?? ''}{k.payment_reference ? ` · ${k.payment_reference}` : ''}</p></div>
                 ) },
                 { key: 'status', label: 'Status', render: (k) => (
                   <div>
                     <StatusPill tone={k.expired ? 'red' : STATUS_TONE[k.status]} label={k.expired ? 'Expired' : k.status === 'available' ? 'Unused' : k.status[0].toUpperCase() + k.status.slice(1)} />
-                    <p className="mt-0.5 text-xs text-slate-400">{k.status === 'redeemed' ? `on ${dateLabel(k.redeemed_at)}` : k.status === 'available' && k.valid_until ? `use by ${dateLabel(k.valid_until)}` : ''}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">{k.status === 'redeemed' ? `on ${dateLabel(k.redeemed_at)}` : k.status === 'available' && k.valid_until ? `use by ${dateLabel(k.valid_until)}` : ''}</p>
                   </div>
                 ) },
                 { key: 'actions', label: '', align: 'right', render: (k) => k.status === 'available' && (
                   <IconButton icon={Ban} label="Revoke" tone="danger"
-                    onClick={() => { if (confirm(`Revoke ${k.key}? It can no longer be redeemed.`)) revoke.mutate(k.id) }} />
+                    onClick={() => setRevoking(k)} />
                 ) },
               ]} />
             <Pagination meta={data} onPage={(page) => setFilters((f) => ({ ...f, page }))} />
@@ -84,6 +86,9 @@ export default function PlatformLicenses() {
         <ErrorBanner error={revoke.error} className="m-3" />
       </Card>
 
+      {revoking && <ConfirmDialog danger title={`Revoke ${revoking.key}?`} message="It can no longer be redeemed."
+        confirmLabel="Revoke" isPending={revoke.isPending} error={revoke.error}
+        onConfirm={() => revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })} onCancel={() => setRevoking(null)} />}
       {creating && <GenerateModal onClose={() => setCreating(false)} onIssued={(keys) => { setCreating(false); setIssued(keys) }} />}
       {issued && (
         <Modal title={issued.length === 1 ? 'Licence key ready' : `${issued.length} licence keys ready`} subtitle="Send this to the customer. They enter it under Settings → Plan & billing." size="sm"
@@ -99,7 +104,7 @@ function KeyCell({ value, large }) {
   const [copied, setCopied] = useState(false)
   return (
     <button type="button" title="Copy" onClick={() => { navigator.clipboard?.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
-      className={`group inline-flex items-center gap-2 rounded-md bg-slate-50 px-2 py-1 font-mono text-slate-800 hover:bg-blue-50 ${large ? 'w-full justify-between text-[15px]' : 'text-xs'}`}>
+      className={`group inline-flex items-center gap-2 rounded-md bg-slate-50 px-2 py-1 font-mono text-slate-800 hover:bg-blue-50 ${large ? 'w-full justify-between text-sm' : 'text-xs'}`}>
       {value}
       {copied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} className="text-slate-400 group-hover:text-blue-600" />}
     </button>

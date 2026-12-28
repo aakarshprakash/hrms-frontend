@@ -8,7 +8,7 @@ import { TICKET_STATUS, PRIORITY, ago } from '@/lib/care'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
 import {
-  PageHeader, Card, Button, StatCard, Table, StatusPill, EmptyState, Pagination, Modal, Field, Input, Select, Textarea, Toggle, ErrorBanner, Tabs,
+  PageHeader, Card, Button, StatCard, Table, StatusPill, EmptyState, Pagination, Modal, Field, Input, Select, Textarea, Toggle, ErrorBanner, Tabs, QueryError,
 } from '@/components/ui/kit'
 
 /** HR helpdesk: employees raise and follow tickets; HR works the queue. */
@@ -22,7 +22,7 @@ export default function HelpdeskPage() {
   const [raising, setRaising] = useState(false)
   const set = (p) => setFilters((f) => ({ ...f, page: 1, ...p }))
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['helpdesk', scope, filters],
     queryFn: () => helpdeskApi.list({ scope, ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) }).then((r) => r.data),
     placeholderData: keepPreviousData,
@@ -67,17 +67,17 @@ export default function HelpdeskPage() {
             )}
           </div>
         </div>
-        {isLoading || !meta ? <div className="flex justify-center py-16"><Spinner className="h-6 w-6" /></div> : (
+        {loadError && !meta ? <QueryError title="Couldn’t load the helpdesk" onRetry={reload} retrying={reloading} error={loadError} /> : isLoading || !meta ? <div className="flex justify-center py-16"><Spinner className="h-6 w-6" /></div> : (
           <Table rows={data?.data ?? []} onRowClick={(t) => navigate(`/helpdesk/${t.id}`)}
             empty={<EmptyState icon={LifeBuoy} title="No tickets here" description={scope === 'mine' ? 'Raise a ticket and HR will get back to you.' : 'Nothing in this view.'} />}
             columns={[
               { key: 'number', label: 'Ticket', render: (t) => (
                 <div>
                   <p className="flex items-center gap-1.5 font-medium text-slate-900">{t.subject}{t.anonymous && <EyeOff size={12} className="text-slate-400" title="Anonymous" />}</p>
-                  <p className="text-xs text-slate-400">{t.number} · {t.category_label}{t.type === 'grievance' && ' · grievance'}</p>
+                  <p className="text-xs text-slate-500">{t.number} · {t.category_label}{t.type === 'grievance' && ' · grievance'}</p>
                 </div>
               ) },
-              ...(scope === 'all' ? [{ key: 'employee', label: 'Raised by', render: (t) => <span className={cn(t.anonymous && 'italic text-slate-400')}>{t.employee.name}</span> }] : []),
+              ...(scope === 'all' ? [{ key: 'employee', label: 'Raised by', render: (t) => <span className={cn(t.anonymous && 'italic text-slate-500')}>{t.employee.name}</span> }] : []),
               { key: 'priority', label: 'Priority', render: (t) => <StatusPill tone={PRIORITY[t.priority][0]} label={PRIORITY[t.priority][1]} dot={false} /> },
               { key: 'status', label: 'Status', render: (t) => (
                 <div className="flex flex-wrap gap-1">
@@ -85,7 +85,7 @@ export default function HelpdeskPage() {
                   {t.overdue && <StatusPill tone="red" label="Past target" dot={false} />}
                 </div>
               ) },
-              ...(scope === 'all' ? [{ key: 'assignee', label: 'With', render: (t) => t.assignee?.name ?? <span className="text-slate-400">Unassigned</span> }] : []),
+              ...(scope === 'all' ? [{ key: 'assignee', label: 'With', render: (t) => t.assignee?.name ?? <span className="text-slate-500">Unassigned</span> }] : []),
               { key: 'created_at', label: 'Raised', render: (t) => <span className="text-xs text-slate-500">{ago(t.created_at)}</span> },
             ]} />
         )}
@@ -115,7 +115,7 @@ function RaiseModal({ categories, onClose, onCreated }) {
           {[['request', 'A question or request', 'Salary, leave, letters, access…'], ['grievance', 'A grievance', 'Something that’s wrong at work — handled confidentially']].map(([key, title, hint]) => (
             <button key={key} type="button" onClick={() => set({ type: key, category: key === 'grievance' ? 'conduct' : 'payroll', priority: key === 'grievance' ? 'high' : 'normal' })}
               className={cn('rounded-lg border p-3 text-left', form.type === key ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500' : 'border-slate-200 hover:bg-slate-50')}>
-              <span className="block text-[14px] font-medium text-slate-900">{title}</span><span className="block text-xs text-slate-500">{hint}</span>
+              <span className="block text-sm font-medium text-slate-900">{title}</span><span className="block text-xs text-slate-500">{hint}</span>
             </button>
           ))}
         </div>

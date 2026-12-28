@@ -21,14 +21,14 @@ export default function PlatformPlansPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-lg font-bold text-slate-900">{p.name}</p>
-                  <p className="font-mono text-[12px] text-slate-400">{p.code}</p>
+                  <p className="font-mono text-xs text-slate-500">{p.code}</p>
                 </div>
                 <div className="flex flex-col items-end gap-1">
                   {!p.is_public && <StatusPill tone="slate" label="Private" dot={false} />}
                   {!p.is_active && <StatusPill tone="red" label="Retired" dot={false} />}
                 </div>
               </div>
-              <p className="mt-3 text-2xl font-bold text-slate-900">{money(p.base_price)}<span className="text-sm font-medium text-slate-400">/mo</span></p>
+              <p className="mt-3 text-2xl font-bold text-slate-900">{money(p.base_price)}<span className="text-sm font-medium text-slate-500">/mo</span></p>
               <p className="text-xs text-slate-500">incl. {p.included_employees} employees, then {money(p.per_employee_price)} each</p>
               <p className="mt-3 flex-1 text-xs text-slate-500">{p.features.length} modules · {p.limits?.branches ?? '∞'} branch{p.limits?.branches === 1 ? '' : 'es'} · {p.limits?.employees ?? '∞'} employees</p>
               <Button className="mt-4" variant="secondary" size="sm" icon={Pencil} onClick={() => setEditing(p)}>Edit</Button>

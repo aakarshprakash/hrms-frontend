@@ -4,10 +4,11 @@ import { Sparkles, AlertTriangle, AlertCircle, Info, PartyPopper, RefreshCw, Arr
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, AreaChart, Area, Legend } from 'recharts'
 import { aiApi } from '@/lib/api/users'
 import { useAuthStore } from '@/store/authStore'
-import { SERIES, GRID, TICK, foldOther } from '@/lib/chart'
+import { SERIES, GRID, TICK, CURSOR, STATUS, foldOther } from '@/lib/chart'
 import { Spinner } from '@/components/ui/Spinner'
 import { cn } from '@/lib/utils'
 import { PageHeader, Card, CardHeader, Button, EmptyState, ErrorBanner, ChartTooltip } from '@/components/ui/kit'
+import { dateLabel, timeLabel } from '@/lib/format'
 
 const SEVERITY = {
   critical: { icon: AlertCircle, tile: 'bg-rose-50 text-rose-600 ring-rose-200', label: 'Critical' },
@@ -16,7 +17,7 @@ const SEVERITY = {
   positive: { icon: PartyPopper, tile: 'bg-emerald-50 text-emerald-600 ring-emerald-200', label: 'Good news' },
 }
 const ORDER = ['critical', 'warning', 'info', 'positive']
-const shortDay = (d) => new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+const shortDay = (d) => dateLabel(new Date(String(d).slice(0, 10) + 'T00:00:00'), { day: 'numeric', month: 'short' })
 const legendInk = (v) => <span className="text-slate-600">{v}</span>
 
 /** Labelled share bars — for categories, easier to read than a pie. */
@@ -28,9 +29,9 @@ function ShareList({ items }) {
     <ul className="space-y-3 p-5">
       {rows.map((r, i) => (
         <li key={r.label}>
-          <div className="mb-1 flex items-center justify-between text-[14px]">
+          <div className="mb-1 flex items-center justify-between text-sm">
             <span className="font-medium capitalize text-slate-700">{r.label}</span>
-            <span className="tabular-nums text-slate-900">{r.value} <span className="text-slate-400">· {total ? Math.round((r.value / total) * 100) : 0}%</span></span>
+            <span className="tabular-nums text-slate-900">{r.value} <span className="text-slate-500">· {total ? Math.round((r.value / total) * 100) : 0}%</span></span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-slate-100">
             <div className="h-full rounded-full" style={{ width: `${total ? (r.value / total) * 100 : 0}%`, backgroundColor: SERIES[i] }} />
@@ -58,7 +59,7 @@ export default function AiInsightsPage() {
     <div>
       <PageHeader icon={Sparkles} title="AI insights" subtitle="Patterns spotted in attendance, leave and people data — most urgent first."
         actions={<Button variant="secondary" icon={RefreshCw} loading={isFetching} onClick={() => refetch()}>
-          {dataUpdatedAt ? `Updated ${new Date(dataUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Refresh'}
+          {dataUpdatedAt ? `Updated ${timeLabel(new Date(dataUpdatedAt))}` : 'Refresh'}
         </Button>} />
 
       <ErrorBanner error={error} className="mb-4" message={error ? 'Couldn’t load insights — you may not have access to this page.' : undefined} />
@@ -78,9 +79,9 @@ export default function AiInsightsPage() {
                     <li key={i} className="flex items-start gap-3 px-5 py-3.5">
                       <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset', meta.tile)}><Icon size={16} /></div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[14px] font-semibold text-slate-900">{ins.title}</p>
-                        <p className="mt-0.5 text-[14px] text-slate-600">{ins.detail}</p>
-                        <p className="mt-1 text-[12px] font-medium uppercase tracking-wider text-slate-400">{meta.label}</p>
+                        <p className="text-sm font-semibold text-slate-900">{ins.title}</p>
+                        <p className="mt-0.5 text-sm text-slate-600">{ins.detail}</p>
+                        <p className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-500">{meta.label}</p>
                       </div>
                       {ins.link && (
                         <Link to={ins.link} className="inline-flex shrink-0 items-center gap-1 self-center rounded-lg px-2.5 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50">
@@ -102,8 +103,8 @@ export default function AiInsightsPage() {
                   <AreaChart data={a.attendance_trend ?? []} margin={{ top: 4, right: 16, bottom: 0, left: -16 }}>
                     <defs>
                       <linearGradient id="gPresent" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#10b981" stopOpacity={0.2} />
-                        <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                        <stop offset="0%" stopColor={STATUS.present} stopOpacity={0.2} />
+                        <stop offset="100%" stopColor={STATUS.present} stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid stroke={GRID} vertical={false} />
@@ -111,9 +112,9 @@ export default function AiInsightsPage() {
                     <YAxis allowDecimals={false} tick={TICK} axisLine={false} tickLine={false} />
                     <Tooltip content={<ChartTooltip labelFormat={shortDay} />} cursor={{ stroke: '#cbd5e1', strokeDasharray: 4 }} />
                     <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} formatter={legendInk} />
-                    <Area type="monotone" dataKey="present" name="Present" stroke="#10b981" fill="url(#gPresent)" strokeWidth={2} isAnimationActive={false} />
-                    <Area type="monotone" dataKey="late" name="Late" stroke="#f59e0b" fill="none" strokeWidth={2} isAnimationActive={false} />
-                    <Area type="monotone" dataKey="absent" name="Absent" stroke="#e11d48" fill="none" strokeWidth={2} isAnimationActive={false} />
+                    <Area type="monotone" dataKey="present" name="Present" stroke={STATUS.present} fill="url(#gPresent)" strokeWidth={2} isAnimationActive={false} />
+                    <Area type="monotone" dataKey="late" name="Late" stroke={STATUS.late} fill="none" strokeWidth={2} isAnimationActive={false} />
+                    <Area type="monotone" dataKey="absent" name="Absent" stroke={STATUS.absent} fill="none" strokeWidth={2} isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -127,7 +128,7 @@ export default function AiInsightsPage() {
                     <CartesianGrid stroke={GRID} vertical={false} />
                     <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} interval={0} tickFormatter={(l) => (l?.length > 16 ? `${l.slice(0, 15)}…` : l)} />
                     <YAxis allowDecimals={false} tick={TICK} axisLine={false} tickLine={false} />
-                    <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f8fafc' }} />
+                    <Tooltip content={<ChartTooltip />} cursor={CURSOR} />
                     <Bar dataKey="value" name="Employees" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={44} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>

@@ -6,7 +6,7 @@ import { payrollApi, payrollGroupApi } from '@/lib/api/payroll'
 import { branchApi } from '@/lib/api/departments'
 import { useRole } from '@/hooks/useRole'
 import { money, monthLabel, MONTHS } from '@/lib/format'
-import { Card, CardHeader, StatusPill, Tabs } from '@/components/ui/kit'
+import { Card, CardHeader, StatusPill, Tabs, ErrorBanner } from '@/components/ui/kit'
 import { Spinner } from '@/components/ui/Spinner'
 import ScopeChip from '@/components/payroll/ScopeChip'
 import { cn } from '@/lib/utils'
@@ -30,7 +30,7 @@ export default function PayrollMonthChecklist({ branchId }) {
   const [which, setWhich] = useState('prev')
   const period = which === 'prev' ? prev : cur
 
-  const { data: runs = [], isLoading } = useQuery({
+  const { data: runs = [], isLoading, error } = useQuery({
     queryKey: ['payroll-runs', 'month', period.year, period.month, branchId],
     queryFn: () => payrollApi.listRuns({ year: period.year, month: period.month, branch_id: branchId || undefined }).then((r) => r.data?.data ?? []),
   })
@@ -73,13 +73,13 @@ export default function PayrollMonthChecklist({ branchId }) {
           { key: 'prev', label: MONTHS[prev.month - 1].slice(0, 3) },
           { key: 'cur', label: MONTHS[cur.month - 1].slice(0, 3) },
         ]} />} />
-      {isLoading ? <div className="flex justify-center py-8"><Spinner className="h-6 w-6" /></div> : (
+      {isLoading ? <div className="flex justify-center py-8"><Spinner className="h-6 w-6" /></div> : error ? <ErrorBanner error={error} className="m-4" /> : (
         <ul className="divide-y divide-slate-100">
           {rows.map(({ branch, runs: mine, missing, done: complete }) => (
             <li key={branch.id} className="px-5 py-3">
               <div className="flex items-center gap-2">
                 {complete ? <CheckCircle2 size={16} className="text-emerald-500" /> : missing.length ? <CircleDashed size={16} className="text-amber-500" /> : <CircleDashed size={16} className="text-blue-500" />}
-                <p className="flex-1 text-[14px] font-semibold text-slate-800">{branch.name}</p>
+                <p className="flex-1 text-sm font-semibold text-slate-800">{branch.name}</p>
                 {missing.length > 0 && can('payroll.manage') && (
                   <Link to="/payroll/runs" className="text-xs font-medium text-blue-700 hover:underline">Open payroll</Link>
                 )}
@@ -87,7 +87,7 @@ export default function PayrollMonthChecklist({ branchId }) {
               {mine.length > 0 && (
                 <div className="mt-1.5 space-y-1 pl-6">
                   {mine.map((r) => (
-                    <Link key={r.id} to={`/payroll/runs/${r.id}`} className="group flex items-center gap-2 rounded-md py-0.5 text-[13px] hover:text-blue-700">
+                    <Link key={r.id} to={`/payroll/runs/${r.id}`} className="group flex items-center gap-2 rounded-md py-0.5 text-xs hover:text-blue-700">
                       <ScopeChip run={r} showAll />
                       <span className="flex-1 truncate text-slate-500">{r.payslips_count ? `${r.payslips_count} payslips` : ''}{r.totals?.net ? ` · ${money(r.totals.net)}` : ''}</span>
                       <StatusPill status={r.is_stuck ? 'failed' : r.status} label={r.is_stuck ? 'Stopped' : undefined} />
@@ -97,7 +97,7 @@ export default function PayrollMonthChecklist({ branchId }) {
                 </div>
               )}
               {missing.map((m) => (
-                <p key={m} className={cn('mt-1 flex items-center gap-1.5 pl-6 text-[13px] text-amber-700')}><AlertTriangle size={12} /> {m}</p>
+                <p key={m} className={cn('mt-1 flex items-center gap-1.5 pl-6 text-xs text-amber-700')}><AlertTriangle size={12} /> {m}</p>
               ))}
             </li>
           ))}

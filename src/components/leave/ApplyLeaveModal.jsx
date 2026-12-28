@@ -8,6 +8,7 @@ import { dayCount, num, typeColor } from '@/lib/leave'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
 import { Modal, Button, Field, Input, Textarea, Toggle, ErrorBanner, Avatar } from '@/components/ui/kit'
+import { dateLabel } from '@/lib/format'
 
 const localToday = () => new Date().toLocaleDateString('en-CA')
 
@@ -29,7 +30,7 @@ function EmployeePicker({ value, onChange }) {
             <p className="text-xs text-slate-500">{value.employee_code}</p>
           </div>
         </div>
-        <button type="button" onClick={() => onChange(null)} className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700"><X size={15} /></button>
+        <button type="button" onClick={() => onChange(null)} aria-label="Clear employee" className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-slate-700"><X size={15} /></button>
       </div>
     )
   }
@@ -41,13 +42,13 @@ function EmployeePicker({ value, onChange }) {
       {search.trim().length >= 2 && (
         <div className="absolute z-20 mt-1 w-full rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
           {isFetching && results.length === 0 && <div className="flex justify-center py-3"><Spinner className="h-4 w-4" /></div>}
-          {!isFetching && results.length === 0 && <p className="px-3 py-2 text-sm text-slate-400">No matching employees</p>}
+          {!isFetching && results.length === 0 && <p className="px-3 py-2 text-sm text-slate-500">No matching employees</p>}
           {results.map((e) => (
             <button key={e.id} type="button" onClick={() => onChange({ id: e.id, name: `${e.first_name} ${e.last_name}`, employee_code: e.employee_code })}
               className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-slate-50">
               <Avatar name={`${e.first_name} ${e.last_name}`} size="sm" />
               <span className="text-sm text-slate-800">{e.first_name} {e.last_name}</span>
-              <span className="ml-auto text-xs text-slate-400">{e.employee_code}</span>
+              <span className="ml-auto text-xs text-slate-500">{e.employee_code}</span>
             </button>
           ))}
         </div>
@@ -157,7 +158,7 @@ export function ApplyLeaveModal({ onClose, onDone, onBehalf = false, presetEmplo
                       className={cn('rounded-xl border px-3 py-2.5 text-left transition-all',
                         active ? 'border-blue-500 bg-blue-50 ring-3 ring-blue-500/15' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50',
                         empty && !active && 'opacity-60')}>
-                      <span className="flex items-center gap-1.5 text-[14px] font-semibold text-slate-800">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
                         <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: typeColor(row.leave_type) }} />
                         <span className="truncate">{row.leave_type.name}</span>
                       </span>
@@ -257,12 +258,12 @@ function QuotePanel({ quote, loading }) {
       {dates.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {dates.slice(0, 16).map(([date, fraction]) => (
-            <span key={date} className="rounded-lg bg-white px-2 py-1 text-[12px] font-medium text-slate-600 ring-1 ring-slate-200">
-              {new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+            <span key={date} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+              {dateLabel(new Date(date + 'T00:00:00'), { weekday: 'short', day: 'numeric', month: 'short' })}
               {fraction < 1 && ' · ½'}
             </span>
           ))}
-          {dates.length > 16 && <span className="px-1 py-1 text-[12px] text-slate-400">+{dates.length - 16} more</span>}
+          {dates.length > 16 && <span className="px-1 py-1 text-xs text-slate-500">+{dates.length - 16} more</span>}
         </div>
       )}
 

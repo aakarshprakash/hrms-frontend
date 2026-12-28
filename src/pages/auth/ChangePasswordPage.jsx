@@ -6,6 +6,8 @@ import { useAuthStore } from '@/store/authStore'
 import { homePathFor } from '@/lib/session'
 import { Card, Button, Field, Input, ErrorBanner, PageHeader } from '@/components/ui/kit'
 import { MyPunchPinCard } from '@/components/attendance/PunchPin'
+import TwoFactorCard from '@/components/security/TwoFactorCard'
+import SessionsCard from '@/components/security/SessionsCard'
 
 /**
  * Change password. Also the mandatory first step for accounts created with a
@@ -80,12 +82,12 @@ export default function ChangePasswordPage({ forced = false }) {
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
         <div className="w-full max-w-sm">
           <div className="mb-6 text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600/10 text-blue-600"><KeyRound size={22} /></div>
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600/10 text-blue-600"><KeyRound size={22} /></div>
             <h1 className="text-xl font-bold text-slate-900">Set your own password</h1>
             <p className="mt-1 text-sm text-slate-500">You signed in with a temporary password. Choose a new one to continue.</p>
           </div>
           {formCard}
-          <button onClick={() => { logout(); navigate('/login') }} className="mt-4 w-full text-center text-xs text-slate-400 hover:text-slate-600">
+          <button onClick={() => { logout(); navigate('/login') }} className="mt-4 w-full text-center text-xs text-slate-500 hover:text-slate-600">
             Sign out instead
           </button>
         </div>
@@ -106,6 +108,8 @@ export default function ChangePasswordPage({ forced = false }) {
           <Button variant="secondary" icon={LogOut} loading={signingOut} onClick={signOutEverywhere}>Sign out everywhere</Button>
         </div>
       </Card>
+      <TwoFactorCard />
+      <SessionsCard />
       <MyPunchPinCard />
     </div>
   )

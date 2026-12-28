@@ -47,7 +47,7 @@ export default function RolesPage() {
             {custom.length === 0 ? (
               <Card className="text-center">
                 <p className="text-sm text-slate-600">No custom roles yet.</p>
-                <p className="mt-1 text-xs text-slate-400">Create one when a built-in role doesn't fit — e.g. an Accountant who only needs payroll, or a Showroom Supervisor.</p>
+                <p className="mt-1 text-xs text-slate-500">Create one when a built-in role doesn't fit — e.g. an Accountant who only needs payroll, or a Showroom Supervisor.</p>
                 <Button className="mt-3" size="sm" icon={Plus} onClick={() => setEditing({})}>Create a role</Button>
               </Card>
             ) : (
@@ -105,7 +105,7 @@ function RoleCard({ role, catalog, onEdit, onDelete }) {
         <span className="text-xs text-slate-500">
           {role.all_permissions ? 'All permissions' : `${role.permissions.length}${total ? ` / ${total}` : ''} permissions`}
         </span>
-        <span className="ml-auto inline-flex items-center gap-1 text-xs text-slate-400"><Users size={12} /> {role.users_count}</span>
+        <span className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500"><Users size={12} /> {role.users_count}</span>
       </div>
     </Card>
   )
@@ -177,7 +177,7 @@ function RoleEditor({ role, catalog, onClose }) {
                   <button type="button" onClick={() => toggleGroup(group)}
                     className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left">
                     <span className="text-sm font-semibold text-slate-800">{group.group}</span>
-                    <span className="text-xs text-slate-400">{count}/{names.length}</span>
+                    <span className="text-xs text-slate-500">{count}/{names.length}</span>
                   </button>
                   <div className="divide-y divide-slate-50">
                     {group.permissions.map((p) => (

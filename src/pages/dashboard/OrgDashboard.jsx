@@ -1,443 +1,380 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import {
-  Users, UserCheck, Palmtree, Inbox, IndianRupee, ArrowRight, CalendarDays, Clock, Timer, Cake, PartyPopper,
-  Sparkles, BarChart3, UserPlus, CheckCircle2, Building2,
-} from 'lucide-react'
-import {
-  ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, BarChart, Bar,
-} from 'recharts'
+import { BarChart3, UserPlus, CheckCircle2, ChevronRight } from 'lucide-react'
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
 import api from '@/lib/api/axios'
-import { aiApi } from '@/lib/api/users'
 import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
-import { moneyShort, money } from '@/lib/format'
+import { moneyShort, money, dateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { SERIES, foldOther } from '@/lib/chart'
-import { Card, CardHeader, StatCard, Button, Avatar, EmptyState, ChartTooltip } from '@/components/ui/kit'
+import { foldOther, GRID, TICK, CURSOR, SERIES, STATUS } from '@/lib/chart'
+import { Card, Button, Avatar, ChartTooltip, QueryError } from '@/components/ui/kit'
+import RollCall from './RollCall'
+import KpiStrip from './KpiStrip'
 
-const TODAY_SEGMENTS = [
-  { key: 'on_time', label: 'On time', color: '#10b981' },
-  { key: 'late', label: 'Late', color: '#f59e0b' },
-  { key: 'not_in', label: 'Not in yet', color: '#94a3b8' },
-  { key: 'on_leave', label: 'On leave', color: '#8b5cf6' },
-  { key: 'off', label: 'Weekly off / holiday', color: '#e2e8f0' },
+const TREND_SERIES = [
+  { key: 'onTime', label: 'On time', color: STATUS.present },
+  { key: 'late', label: 'Late', color: STATUS.late },
+  { key: 'absent', label: 'Absent', color: STATUS.absent },
 ]
+const APPROVAL_ROWS = [['leave', 'leave request'], ['regularization', 'punch correction'], ['overtime', 'overtime claim'], ['salary_advance', 'salary advance'], ['incentive', 'incentive'], ['exit', 'exit settlement']]
+const OUT_LIMIT = 5
+
+const toDate = (iso) => new Date(iso + 'T00:00:00')
+const shortDay = (iso) => dateLabel(toDate(iso), { day: 'numeric', month: 'short' })
+const weekday = (iso) => dateLabel(toDate(iso), { weekday: 'short' })
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`
 
 function greeting() {
   const h = new Date().getHours()
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
-const shortDay = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-const weekday = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' })
-
-/** The organisation dashboard: today, the trend, people, approvals, pay. */
+/** The organisation dashboard: today first, then the fortnight, then the workforce. */
 export default function OrgDashboard() {
   const user = useAuthStore((s) => s.user)
   const activeBranchId = useAuthStore((s) => s.activeBranchId)
   const branches = useAuthStore((s) => s.branches)
-  const { can, hasFeature } = useRole()
+  const { can } = useRole()
   const branch = branches.find((b) => b.id === activeBranchId)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['dashboard-overview', activeBranchId],
-    queryFn: () => api.get('/dashboard/overview', { params: activeBranchId ? { branch_id: activeBranchId } : {} }).then((r) => r.data.data),
+    queryFn: () => api.get('/dashboard/overview', { params: { branch_id: activeBranchId ?? '' } }).then((r) => r.data.data),
     refetchInterval: 120_000,
   })
-  const canInsights = can('insights.view') && hasFeature('insights')
-  const { data: insights } = useQuery({
-    queryKey: ['ai-insights', activeBranchId],
-    queryFn: () => aiApi.insights({ branch_id: activeBranchId || undefined }).then((r) => r.data?.data?.insights ?? []),
-    enabled: canInsights,
-    staleTime: 5 * 60_000,
-    retry: false,
-  })
 
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const today = dateLabel(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[14px] font-medium text-slate-500">{today}{branch ? ` · ${branch.name}` : ''}</p>
-          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-slate-900">{greeting()}, {user?.name?.split(' ')[0] ?? 'there'}</h1>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
+            {today}
+            {branch && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{branch.name}</span>}
+          </p>
+          <h1 className="mt-1 font-display text-[26px] font-semibold tracking-tight text-slate-900">{greeting()}, {user?.name?.split(' ')[0] ?? 'there'}</h1>
         </div>
         <div className="flex gap-2">
           {can('attendance.view') && <Link to="/attendance/reports"><Button variant="secondary" icon={BarChart3}>Reports</Button></Link>}
           {can('employees.manage') && <Link to="/employees/new"><Button icon={UserPlus}>Add employee</Button></Link>}
         </div>
-      </div>
+      </header>
 
-      {isLoading || !data ? <DashboardSkeleton /> : (
+      {error && !data ? (
+        <Card><QueryError title="Couldn’t load the dashboard" onRetry={refetch} retrying={isFetching} error={error} /></Card>
+      ) : isLoading || !data ? <DashboardSkeleton /> : (
         <>
-          <Kpis data={data} can={can} />
-
-          {canInsights && insights?.length > 0 && <InsightStrip insights={insights.slice(0, 3)} />}
-
+          <KpiStrip data={data} can={can} />
           <div className="grid gap-6 lg:grid-cols-3">
-            <TodayCard today={data.today} />
-            <TrendCard trend={data.trend} />
+            <RollCall today={data.today} />
+            <NeedsYou approvals={data.approvals} />
           </div>
-
           <div className="grid gap-6 lg:grid-cols-3">
-            <OutTodayCard people={data.out_today} total={data.today.on_leave} />
-            {data.approvals ? <ApprovalsCard approvals={data.approvals} /> : <JoinersCard joiners={data.recent_joiners} />}
-            <ComingUpCard holidays={data.holidays} celebrations={data.celebrations} />
+            <TrendPanel trend={data.trend} />
+            <PeoplePanel out={data.out_today} holidays={data.holidays} celebrations={data.celebrations} />
           </div>
-
-          <div className="grid gap-6 lg:grid-cols-3">
-            <DepartmentsCard departments={data.by_department} total={data.headcount.active} />
-            {data.payroll?.months?.length > 0
-              ? <PayrollCard payroll={data.payroll} />
-              : <BranchesCard branches={data.by_branch} total={data.headcount.active} />}
-            {data.approvals ? <JoinersCard joiners={data.recent_joiners} /> : <BranchesCard branches={data.by_branch} total={data.headcount.active} />}
-          </div>
+          <Workforce data={data} canViewPeople={can('employees.view')} />
         </>
       )}
     </div>
   )
 }
 
-function Kpis({ data, can }) {
-  const { headcount, today, approvals, payroll } = data
-  const checkedIn = today.on_time + today.late
-  const latest = payroll?.latest
-  const previous = payroll?.previous
-  const costDelta = latest && previous && previous.cost > 0 ? ((latest.cost - previous.cost) / previous.cost) * 100 : null
+function Panel({ title, action, className, children }) {
+  return (
+    <Card padded={false} className={cn('flex flex-col', className)}>
+      <div className="flex items-baseline justify-between gap-3 px-5 pb-1 pt-4">
+        <h2 className="font-display text-base font-semibold text-slate-900">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </Card>
+  )
+}
+
+function PanelLink({ to, children }) {
+  return <Link to={to} className="shrink-0 text-sm font-medium text-brand-blue hover:underline">{children}</Link>
+}
+
+function NeedsYou({ approvals }) {
+  const tasks = approvals ? APPROVAL_ROWS.filter(([key]) => approvals[key] > 0).map(([key, noun]) => ({ key, count: approvals[key], noun })) : []
+  const elsewhere = approvals ? approvals.all_pending - approvals.total : 0
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <StatCard label="Active employees" value={headcount.active} icon={Users} tone="blue" to={can('employees.view') ? '/employees' : undefined}
-        trend={headcount.joiners > 0 ? { value: `+${headcount.joiners}`, positive: true, label: 'joined this month' } : undefined}
-        hint={headcount.joiners > 0 ? undefined : headcount.exits > 0 ? `${headcount.exits} leaving this month` : 'No change this month'} />
-      <StatCard label="Present today" value={today.rate === null ? '—' : `${Math.round(today.rate)}%`} icon={UserCheck} tone="green"
-        to={can('attendance.view') ? '/attendance/manage' : undefined} hint={`${checkedIn} of ${today.scheduled} scheduled · ${today.late} late`}>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
-          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${today.rate ?? 0}%` }} />
+    <Panel title="Needs you" action={approvals && <PanelLink to="/approvals">Inbox</PanelLink>}>
+      {tasks.length === 0 ? (
+        <div className="flex flex-1 items-center gap-3 px-5 py-6">
+          <CheckCircle2 size={20} className="shrink-0 text-brand-teal" />
+          <p className="text-sm text-slate-600">You’re all caught up. New requests will show up here.</p>
         </div>
-      </StatCard>
-      <StatCard label="On leave today" value={today.on_leave} icon={Palmtree} tone="purple" to="/leaves" hint={`${today.off} on weekly off / holiday`} />
-      {approvals ? (
-        <StatCard label="Waiting for you" value={approvals.total} icon={Inbox} tone={approvals.total > 0 ? 'amber' : 'slate'} to="/approvals"
-          hint={`${approvals.all_pending} pending across your teams`} />
       ) : (
-        <StatCard label="Joined this month" value={headcount.joiners} icon={UserPlus} tone="teal" hint="New employees" />
+        <ul className="flex-1 px-2 pb-2 pt-1">
+          {tasks.map((t) => (
+            <li key={t.key}>
+              <Link to={`/approvals?tab=${t.key}`} className="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-slate-50">
+                <span className="w-8 font-display text-xl font-semibold tabular-nums text-slate-900">{t.count}</span>
+                <span className="flex-1 text-sm text-slate-600">{t.count === 1 ? t.noun : `${t.noun}s`} to review</span>
+                <ChevronRight size={16} className="text-slate-300" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
-      {latest ? (
-        <StatCard label={`Payroll cost · ${latest.label}`} value={moneyShort(latest.cost)} icon={IndianRupee} tone="teal" to="/payroll"
-          trend={costDelta !== null ? { value: `${Math.abs(costDelta).toFixed(1)}%`, up: costDelta > 0, label: `vs ${previous.label}` } : undefined}
-          hint={costDelta === null ? `${latest.employees} employees` : undefined} />
+      {elsewhere > 0 && <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">{elsewhere} more waiting on other approvers in your teams.</p>}
+    </Panel>
+  )
+}
+
+function TrendPanel({ trend }) {
+  // The API's `present` already includes late arrivals; split them so the bars stack cleanly.
+  const rows = trend.map((t) => ({ label: shortDay(t.date), onTime: Math.max(t.present - t.late, 0), late: t.late, absent: t.absent }))
+  const rates = trend.map((t) => t.rate).filter((r) => r !== null)
+  const avg = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null
+  const empty = rows.every((r) => r.onTime + r.late + r.absent === 0)
+
+  return (
+    <Panel title="Last 14 days" className="lg:col-span-2"
+      action={!empty && (
+        <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-slate-500">
+          {TREND_SERIES.map((s) => <span key={s.key} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: s.color }} />{s.label}</span>)}
+        </div>
+      )}>
+      {empty ? (
+        <p className="px-5 pb-5 text-sm text-slate-500">No attendance recorded in the last two weeks. Daily bars appear once people start punching in.</p>
       ) : (
-        <StatCard label="Late arrivals today" value={today.late} icon={Clock} tone="amber" hint="After the grace period" />
+        <>
+          {avg !== null && <p className="px-5 text-sm text-slate-500">On average {Math.round(avg)}% of scheduled staff were present.</p>}
+          <div className="min-h-[220px] flex-1 px-2 pb-3 pt-3">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={rows} margin={{ top: 4, right: 16, left: -12, bottom: 0 }} maxBarSize={28}>
+                <CartesianGrid vertical={false} stroke={GRID} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={TICK} interval="preserveStartEnd" minTickGap={18} />
+                <YAxis tickLine={false} axisLine={false} tick={TICK} allowDecimals={false} width={36} />
+                <Tooltip content={<ChartTooltip />} cursor={CURSOR} />
+                {TREND_SERIES.map((s, i) => (
+                  <Bar key={s.key} dataKey={s.key} name={s.label} stackId="day" fill={s.color} isAnimationActive={false}
+                    radius={i === TREND_SERIES.length - 1 ? [3, 3, 0, 0] : 0} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
       )}
+    </Panel>
+  )
+}
+
+/** Holidays and celebrations grouped by date, so six anniversaries on one day read as one line. */
+function upcomingGroups(holidays, celebrations) {
+  const byDate = new Map()
+  const bucket = (date) => {
+    if (!byDate.has(date)) byDate.set(date, { date, holidays: [], birthday: [], anniversary: [] })
+    return byDate.get(date)
+  }
+  holidays.forEach((h) => bucket(h.date).holidays.push(h))
+  celebrations.forEach((c) => bucket(c.date)[c.kind]?.push(c))
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).map((g) => ({
+    date: g.date,
+    items: [
+      ...g.holidays.map((h) => ({ key: `h-${h.name}`, text: h.name, sub: 'holiday' })),
+      ...celebrationItem(g.birthday, ['birthday', 'birthdays'], (c) => `${c.name}’s birthday`),
+      ...celebrationItem(g.anniversary, ['work anniversary', 'work anniversaries'], (c) => `${c.name}, ${plural(c.years, 'year')} at work`),
+    ],
+  }))
+}
+
+function celebrationItem(list, [one, many], single) {
+  if (list.length === 0) return []
+  if (list.length === 1) return [{ key: `${one}-${list[0].name}`, text: single(list[0]) }]
+  return [{ key: one, text: plural(list.length, one, many), names: list.map((c) => c.name) }]
+}
+
+function AvatarStack({ names }) {
+  const shown = names.slice(0, 4)
+  return (
+    <span className="flex items-center gap-1" title={names.join(', ')}>
+      {shown.map((n, i) => <Avatar key={n + i} name={n} size="xs" />)}
+      {names.length > shown.length && <span className="ml-0.5 text-xs text-slate-500">+{names.length - shown.length}</span>}
+    </span>
+  )
+}
+
+function PeoplePanel({ out, holidays, celebrations }) {
+  const groups = upcomingGroups(holidays, celebrations).slice(0, 4)
+  return (
+    <Panel title="Out today" action={<PanelLink to="/leaves">Leave calendar</PanelLink>}>
+      {out.length === 0 ? <p className="px-5 pb-4 text-sm text-slate-500">No one is on leave today.</p> : (
+        <ul className="space-y-2.5 px-5 pb-4 pt-1">
+          {out.slice(0, OUT_LIMIT).map((p) => (
+            <li key={p.id} className="flex items-center gap-3">
+              <Avatar name={p.name} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-800">{p.name}</p>
+                <p className="truncate text-xs text-slate-500">{p.type}{p.half_day_session ? ', half day' : ''}</p>
+              </div>
+              <span className="shrink-0 text-xs text-slate-500">Back {weekday(p.back_on)}</span>
+            </li>
+          ))}
+          {out.length > OUT_LIMIT && <li><PanelLink to="/leaves">{out.length - OUT_LIMIT} more on leave</PanelLink></li>}
+        </ul>
+      )}
+
+      <div className="mt-auto border-t border-slate-100 px-5 pb-5 pt-4">
+        <h3 className="font-display text-sm font-semibold text-slate-900">Coming up</h3>
+        {groups.length === 0 ? <p className="mt-1.5 text-sm text-slate-500">No holidays or celebrations in the next two weeks.</p> : (
+          <ul className="mt-3 space-y-3">
+            {groups.map((g) => {
+              const d = toDate(g.date)
+              return (
+                <li key={g.date} className="flex gap-3">
+                  <div className="w-11 shrink-0 rounded-lg bg-slate-50 py-1 text-center ring-1 ring-slate-200/70">
+                    <p className="font-display text-base font-semibold leading-tight text-slate-900">{d.getDate()}</p>
+                    <p className="text-2xs text-slate-500">{dateLabel(d, { month: 'short' })}</p>
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
+                    {g.items.map((it) => (
+                      <div key={it.key} className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <p className="text-sm text-slate-700">{it.text}{it.sub && <span className="text-slate-500"> ({it.sub})</span>}</p>
+                        {it.names && <AvatarStack names={it.names} />}
+                      </div>
+                    ))}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function Workforce({ data, canViewPeople }) {
+  const { headcount, by_department: departments, by_branch: branchRows, payroll, recent_joiners: joiners } = data
+  const panels = [
+    <HeadcountPanel key="headcount" headcount={headcount} departments={departments} canViewPeople={canViewPeople} />,
+    payroll?.months?.length > 0 && <PayrollPanel key="payroll" payroll={payroll} />,
+    branchRows.length > 1 && <BranchesPanel key="branches" branches={branchRows} total={headcount.active} />,
+    joiners.length > 0 && <JoinersPanel key="joiners" joiners={joiners} />,
+  ].filter(Boolean)
+  const cols = { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-2 2xl:grid-cols-4' }[panels.length]
+  return <section aria-label="Workforce" className={cn('grid items-start gap-6', cols)}>{panels}</section>
+}
+
+function ShareBar({ value, total, muted }) {
+  return (
+    <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+      <div className={cn('h-full rounded-full', muted ? 'bg-slate-300' : 'bg-brand-blue')} style={{ width: `${total ? (value / total) * 100 : 0}%` }} />
     </div>
   )
 }
 
-function InsightStrip({ insights }) {
-  const tone = { critical: 'text-rose-600 bg-rose-50', warning: 'text-amber-700 bg-amber-50', info: 'text-blue-700 bg-blue-50', positive: 'text-emerald-700 bg-emerald-50' }
+function HeadcountPanel({ headcount, departments, canViewPeople }) {
+  const change = [headcount.joiners > 0 && `${headcount.joiners} joined`, headcount.exits > 0 && `${headcount.exits} leaving`].filter(Boolean).join(', ')
   return (
-    <Card padded={false} className="overflow-hidden">
-      <div className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
-        <div className="flex shrink-0 items-center gap-2.5 md:w-44">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-blue-600 text-white"><Sparkles size={15} /></div>
-          <div>
-            <p className="text-[14px] font-semibold text-slate-900">AI insights</p>
-            <Link to="/insights" className="text-xs text-blue-600 hover:underline">View all</Link>
-          </div>
-        </div>
-        <div className="grid flex-1 gap-2 md:grid-cols-3">
-          {insights.map((ins, i) => (
-            <Link key={i} to={ins.link ?? '/insights'} className="rounded-lg border border-slate-200 px-3 py-2 hover:border-slate-300 hover:bg-slate-50">
-              <span className={cn('rounded px-1.5 py-px text-[11px] font-semibold uppercase', tone[ins.severity] ?? tone.info)}>{ins.severity}</span>
-              <p className="mt-1 line-clamp-1 text-[14px] font-medium text-slate-800">{ins.title}</p>
-            </Link>
-          ))}
-        </div>
-      </div>
-    </Card>
-  )
-}
-
-function TodayCard({ today }) {
-  const segments = TODAY_SEGMENTS.map((s) => ({ ...s, value: today[s.key] })).filter((s) => s.value > 0)
-  const total = TODAY_SEGMENTS.reduce((n, s) => n + today[s.key], 0)
-
-  return (
-    <Card padded={false}>
-      <CardHeader title="Today's attendance" subtitle="By each person's own shift" icon={UserCheck}
-        actions={<Link to="/attendance/manage" className="text-xs font-medium text-blue-600 hover:underline">Details</Link>} />
-      <div className="flex items-center gap-5 p-5">
-        <div className="relative h-36 w-36 shrink-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie data={segments.length ? segments : [{ value: 1, color: '#f1f5f9' }]} dataKey="value" innerRadius={48} outerRadius={68} paddingAngle={segments.length > 1 ? 2 : 0} stroke="none" isAnimationActive={false}>
-                {(segments.length ? segments : [{ color: '#f1f5f9' }]).map((s, i) => <Cell key={i} fill={s.color} />)}
-              </Pie>
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-            <p className="text-2xl font-semibold tabular-nums text-slate-900">{today.rate === null ? '—' : `${Math.round(today.rate)}%`}</p>
-            <p className="text-[12px] text-slate-500">present</p>
-          </div>
-        </div>
-        <ul className="flex-1 space-y-2">
-          {TODAY_SEGMENTS.map((s) => (
-            <li key={s.key} className="flex items-center gap-2 text-[14px]">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-              <span className="flex-1 text-slate-600">{s.label}</span>
-              <span className="font-semibold tabular-nums text-slate-900">{today[s.key]}</span>
-            </li>
-          ))}
-          <li className="flex items-center gap-2 border-t border-slate-100 pt-2 text-[14px]">
-            <span className="flex-1 text-slate-500">Total</span>
-            <span className="font-semibold tabular-nums text-slate-900">{total}</span>
-          </li>
-        </ul>
-      </div>
-    </Card>
-  )
-}
-
-function TrendCard({ trend }) {
-  const rows = trend.map((t) => ({ ...t, label: shortDay(t.date) }))
-  const avg = (() => {
-    const rates = trend.map((t) => t.rate).filter((r) => r !== null)
-    return rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null
-  })()
-
-  return (
-    <Card padded={false} className="lg:col-span-2">
-      <CardHeader title="Attendance, last 14 days" icon={BarChart3}
-        subtitle={avg !== null ? `Average ${avg.toFixed(1)}% of scheduled staff present` : 'No attendance recorded yet'}
-        actions={<div className="hidden items-center gap-4 text-xs text-slate-500 sm:flex">
-          <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-500" />Present</span>
-          <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" />Late</span>
-          <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-400" />Absent</span>
-        </div>} />
-      <div className="h-[208px] px-2 pb-3 pt-4">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={rows} margin={{ top: 4, right: 16, left: -12, bottom: 0 }}>
-            <defs>
-              <linearGradient id="gPresent" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.25} />
-                <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid vertical={false} stroke="#f1f5f9" />
-            <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94a3b8' }} interval="preserveStartEnd" minTickGap={18} />
-            <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94a3b8' }} allowDecimals={false} width={36} />
-            <Tooltip content={<ChartTooltip />} cursor={{ stroke: '#cbd5e1', strokeDasharray: 4 }} />
-            <Area type="monotone" dataKey="present" name="Present" stroke="#3b82f6" strokeWidth={2} fill="url(#gPresent)" isAnimationActive={false} />
-            <Area type="monotone" dataKey="late" name="Late" stroke="#f59e0b" strokeWidth={1.5} fill="transparent" isAnimationActive={false} />
-            <Area type="monotone" dataKey="absent" name="Absent" stroke="#fb7185" strokeWidth={1.5} fill="transparent" isAnimationActive={false} />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-    </Card>
-  )
-}
-
-function OutTodayCard({ people, total }) {
-  return (
-    <Card padded={false}>
-      <CardHeader title="Who's out today" subtitle={total ? `${total} on leave` : 'Everyone scheduled is expected in'} icon={Palmtree}
-        actions={<Link to="/leaves" className="text-xs font-medium text-blue-600 hover:underline">Calendar</Link>} />
-      {people.length === 0 ? (
-        <EmptyState icon={CheckCircle2} title="No one on leave" description="Approved leave for today shows up here." />
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {people.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 px-5 py-2.5">
-              <Avatar name={p.name} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium text-slate-800">{p.name}</p>
-                <p className="flex items-center gap-1.5 truncate text-xs text-slate-500">
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: p.color || '#8b5cf6' }} />
-                  {p.type}{p.half_day_session ? ' · half day' : ''}
-                </p>
-              </div>
-              <span className="shrink-0 text-[12px] text-slate-400">Back {weekday(p.back_on)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  )
-}
-
-function ApprovalsCard({ approvals }) {
-  const rows = [
-    { key: 'leave', label: 'Leave requests', icon: CalendarDays, color: 'text-violet-600 bg-violet-50' },
-    { key: 'regularization', label: 'Attendance corrections', icon: Clock, color: 'text-blue-600 bg-blue-50' },
-    { key: 'overtime', label: 'Overtime claims', icon: Timer, color: 'text-amber-600 bg-amber-50' },
-  ]
-  return (
-    <Card padded={false}>
-      <CardHeader title="Waiting for your approval" icon={Inbox}
-        subtitle={approvals.total ? `${approvals.total} request${approvals.total === 1 ? '' : 's'} need your decision` : 'You’re all caught up'}
-        actions={<Link to="/approvals" className="text-xs font-medium text-blue-600 hover:underline">Open inbox</Link>} />
-      <ul className="divide-y divide-slate-100">
-        {rows.map((r) => {
-          const Icon = r.icon
-          return (
-            <li key={r.key}>
-              <Link to="/approvals" className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
-                <span className={cn('flex h-8 w-8 items-center justify-center rounded-lg', r.color)}><Icon size={15} /></span>
-                <span className="flex-1 text-[14px] font-medium text-slate-700">{r.label}</span>
-                <span className={cn('min-w-[28px] rounded-full px-2 py-0.5 text-center text-xs font-semibold', approvals[r.key] ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500')}>
-                  {approvals[r.key]}
-                </span>
-                <ArrowRight size={14} className="text-slate-300" />
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
-      {approvals.all_pending > approvals.total && (
-        <p className="border-t border-slate-100 px-5 py-2.5 text-xs text-slate-500">
-          {approvals.all_pending - approvals.total} more waiting on other approvers in your teams.
+    <Panel title="Headcount" action={canViewPeople && <PanelLink to="/employees">Directory</PanelLink>}>
+      <div className="px-5 pt-1">
+        <p className="font-display text-3xl font-semibold tabular-nums text-slate-900">
+          {headcount.active}<span className="ml-2 font-sans text-sm font-normal text-slate-500">active employees</span>
         </p>
-      )}
-    </Card>
-  )
-}
-
-function ComingUpCard({ holidays, celebrations }) {
-  const items = [
-    ...holidays.map((h) => ({ kind: 'holiday', date: h.date, title: h.name, sub: 'Holiday' })),
-    ...celebrations.map((c) => ({
-      kind: c.kind, date: c.date, title: c.name,
-      sub: c.kind === 'birthday' ? 'Birthday' : `${c.years} year${c.years === 1 ? '' : 's'} at work`,
-    })),
-  ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6)
-
-  const iconFor = { holiday: [CalendarDays, 'bg-teal-50 text-teal-600'], birthday: [Cake, 'bg-pink-50 text-pink-600'], anniversary: [PartyPopper, 'bg-violet-50 text-violet-600'] }
-
-  return (
-    <Card padded={false}>
-      <CardHeader title="Coming up" subtitle="Holidays, birthdays and work anniversaries" icon={CalendarDays} />
-      {items.length === 0 ? <EmptyState title="Nothing in the next two weeks" /> : (
-        <ul className="divide-y divide-slate-100">
-          {items.map((it, i) => {
-            const [Icon, cls] = iconFor[it.kind]
-            const d = new Date(it.date + 'T00:00:00')
-            return (
-              <li key={i} className="flex items-center gap-3 px-5 py-2.5">
-                <span className={cn('flex h-8 w-8 items-center justify-center rounded-lg', cls)}><Icon size={15} /></span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-medium text-slate-800">{it.title}</p>
-                  <p className="text-xs text-slate-500">{it.sub}</p>
-                </div>
-                <span className="shrink-0 text-right">
-                  <span className="block text-[14px] font-semibold text-slate-800">{d.getDate()} {d.toLocaleDateString('en-IN', { month: 'short' })}</span>
-                  <span className="block text-[12px] text-slate-400">{d.toLocaleDateString('en-IN', { weekday: 'short' })}</span>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </Card>
-  )
-}
-
-const BAR_COLORS = SERIES
-
-function DepartmentsCard({ departments, total }) {
-  return (
-    <Card padded={false}>
-      <CardHeader title="Headcount by department" subtitle={`${total} active employees`} icon={Users}
-        actions={<Link to="/employees" className="text-xs font-medium text-blue-600 hover:underline">Directory</Link>} />
-      <ul className="space-y-3 p-5">
-        {foldOther(departments).map((d, i) => (
+        <p className="mt-0.5 text-sm text-slate-500">{change ? `${change} this month.` : 'No change this month.'}</p>
+      </div>
+      <ul className="space-y-3 px-5 pb-5 pt-4">
+        {foldOther(departments).map((d) => (
           <li key={d.name}>
-            <div className="mb-1 flex items-center justify-between text-[14px]">
-              <span className="font-medium text-slate-700">{d.name}</span>
-              <span className="tabular-nums text-slate-500">{d.value} <span className="text-slate-400">· {total ? Math.round(d.value / total * 100) : 0}%</span></span>
+            <div className="mb-1 flex justify-between gap-3 text-sm">
+              <span className="truncate text-slate-700">{d.name}</span>
+              <span className="font-medium tabular-nums text-slate-900">{d.value}</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full rounded-full" style={{ width: `${total ? (d.value / total) * 100 : 0}%`, backgroundColor: BAR_COLORS[i % BAR_COLORS.length] }} />
-            </div>
+            <ShareBar value={d.value} total={headcount.active} muted={d.name === 'Unassigned' || d.name === 'Other'} />
           </li>
         ))}
       </ul>
-    </Card>
+    </Panel>
   )
 }
 
-function BranchesCard({ branches, total }) {
+function PayrollPanel({ payroll }) {
+  const { months, latest, previous } = payroll
+  const delta = previous?.cost > 0 ? ((latest.cost - previous.cost) / previous.cost) * 100 : null
   return (
-    <Card padded={false}>
-      <CardHeader title="Headcount by branch" icon={Building2} subtitle={`${branches.length} location${branches.length === 1 ? '' : 's'}`} />
-      <ul className="divide-y divide-slate-100">
-        {branches.map((b) => (
-          <li key={b.name} className="flex items-center gap-3 px-5 py-2.5 text-[14px]">
-            <span className="flex-1 truncate font-medium text-slate-700">{b.name}</span>
-            <span className="w-24 overflow-hidden rounded-full bg-slate-100"><span className="block h-1.5 rounded-full bg-blue-500" style={{ width: `${total ? (b.value / total) * 100 : 0}%` }} /></span>
-            <span className="w-8 text-right tabular-nums font-semibold text-slate-900">{b.value}</span>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  )
-}
-
-function PayrollCard({ payroll }) {
-  const { months, latest } = payroll
-  return (
-    <Card padded={false}>
-      <CardHeader title="Payroll cost" icon={IndianRupee} subtitle={`${latest.label} ${latest.year} · ${moneyShort(latest.cost)} to company`}
-        actions={<Link to="/payroll" className="text-xs font-medium text-blue-600 hover:underline">Summary</Link>} />
-      <div className="h-[210px] px-2 pb-3 pt-4">
+    <Panel title="Payroll cost" action={<PanelLink to="/payroll">Summary</PanelLink>}>
+      <div className="px-5 pt-1">
+        <p className="font-display text-3xl font-semibold tabular-nums text-slate-900">{moneyShort(latest.cost)}</p>
+        <p className="mt-0.5 text-sm text-slate-500">
+          {latest.label} {latest.year}{delta !== null ? `, ${Math.abs(delta).toFixed(1)}% ${delta >= 0 ? 'more' : 'less'} than ${previous.label}` : `, ${plural(latest.employees, 'employee')}`}
+        </p>
+      </div>
+      <div className="h-[194px] px-2 pb-3 pt-4">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={months} margin={{ top: 4, right: 12, left: -6, bottom: 0 }} barGap={4}>
-            <CartesianGrid vertical={false} stroke="#f1f5f9" />
-            <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94a3b8' }} />
-            <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94a3b8' }} tickFormatter={(v) => moneyShort(v).replace('₹', '')} width={44} />
-            <Tooltip content={<ChartTooltip format={(v) => money(v)} />} cursor={{ fill: '#f8fafc' }} />
-            <Bar dataKey="net" name="Net pay" fill="#93c5fd" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-            <Bar dataKey="cost" name="Cost to company" fill="#2563eb" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          <BarChart data={months} margin={{ top: 4, right: 12, left: -6, bottom: 0 }} barGap={3} maxBarSize={22}>
+            <CartesianGrid vertical={false} stroke={GRID} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tick={TICK} />
+            <YAxis tickLine={false} axisLine={false} tick={TICK} tickFormatter={(v) => moneyShort(v).replace('₹', '')} width={44} />
+            <Tooltip content={<ChartTooltip format={(v) => money(v)} />} cursor={CURSOR} />
+            <Legend verticalAlign="top" align="right" height={24} iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12, color: '#64748b' }} />
+            <Bar dataKey="net" name="Net pay" fill={SERIES[0]} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+            <Bar dataKey="cost" name="Cost to company" fill={SERIES[1]} radius={[3, 3, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>
-    </Card>
+    </Panel>
   )
 }
 
-function JoinersCard({ joiners }) {
+function BranchesPanel({ branches, total }) {
   return (
-    <Card padded={false}>
-      <CardHeader title="Recent joiners" icon={UserPlus} />
-      {joiners.length === 0 ? <EmptyState title="No one yet" /> : (
-        <ul className="divide-y divide-slate-100">
-          {joiners.map((j) => (
-            <li key={j.id}>
-              <Link to={`/employees/${j.id}`} className="flex items-center gap-3 px-5 py-2.5 hover:bg-slate-50">
-                <Avatar name={j.name} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-medium text-slate-800">{j.name}</p>
-                  <p className="truncate text-xs text-slate-500">{[j.designation, j.department].filter(Boolean).join(' · ')}</p>
-                </div>
-                <span className="shrink-0 text-[12px] text-slate-400">{j.date_of_joining ? shortDay(j.date_of_joining) : ''}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
+    <Panel title="By branch">
+      <ul className="space-y-3 px-5 pb-5 pt-2">
+        {branches.map((b) => (
+          <li key={b.name}>
+            <div className="mb-1 flex justify-between gap-3 text-sm">
+              <span className="truncate text-slate-700">{b.name}</span>
+              <span className="font-medium tabular-nums text-slate-900">{b.value}</span>
+            </div>
+            <ShareBar value={b.value} total={total} />
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+function JoinersPanel({ joiners }) {
+  return (
+    <Panel title="Recent joiners">
+      <ul className="px-2 pb-2 pt-1">
+        {joiners.map((j) => (
+          <li key={j.id}>
+            <Link to={`/employees/${j.id}`} className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-50">
+              <Avatar name={j.name} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-800">{j.name}</p>
+                {(j.designation || j.department) && <p className="truncate text-xs text-slate-500">{[j.designation, j.department].filter(Boolean).join(', ')}</p>}
+              </div>
+              {j.date_of_joining && <span className="shrink-0 text-xs text-slate-500">{shortDay(j.date_of_joining)}</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   )
 }
 
 function DashboardSkeleton() {
+  const block = 'animate-pulse rounded-xl bg-white ring-1 ring-slate-200/70'
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-[118px] animate-pulse rounded-xl bg-white ring-1 ring-slate-200/70" />)}</div>
+      <div className={cn('h-[118px]', block)} />
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="h-64 animate-pulse rounded-xl bg-white ring-1 ring-slate-200/70" />
-        <div className="h-64 animate-pulse rounded-xl bg-white ring-1 ring-slate-200/70 lg:col-span-2" />
+        <div className="h-[236px] animate-pulse rounded-xl bg-brand-navy/90 lg:col-span-2" />
+        <div className={cn('h-[236px]', block)} />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className={cn('h-64 lg:col-span-2', block)} />
+        <div className={cn('h-64', block)} />
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import { branchApi } from '@/lib/api/departments'
 import { apiError } from '@/lib/api/axios'
 import { dateLabel } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { Button, Card, EmptyState, ErrorBanner, Field, Input, Modal, PageHeader, Select, StatusPill, Table } from '@/components/ui/kit'
 
 const STATE = { paired: ['green', 'In use'], waiting: ['amber', 'Waiting to pair'], expired: ['slate', 'Code expired'], revoked: ['red', 'Removed'] }
@@ -25,9 +26,10 @@ export default function KioskDevicesPage() {
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [code, setCode] = useState(null) // { device, code }
+  const [confirming, setConfirming] = useState(null) // { action: 'code' | 'remove', device }
   const { data, isLoading } = useQuery({ queryKey: ['kiosk-devices'], queryFn: () => kioskAdminApi.list().then((r) => r.data.data) })
-  const newCode = useMutation({ mutationFn: (d) => kioskAdminApi.newCode(d.id), onSuccess: (r) => { setCode({ device: r.data.data, code: r.data.data.pairing_code }); qc.invalidateQueries({ queryKey: ['kiosk-devices'] }) } })
-  const remove = useMutation({ mutationFn: (d) => kioskAdminApi.remove(d.id), onSuccess: () => qc.invalidateQueries({ queryKey: ['kiosk-devices'] }) })
+  const newCode = useMutation({ mutationFn: (d) => kioskAdminApi.newCode(d.id), onSuccess: (r) => { setConfirming(null); setCode({ device: r.data.data, code: r.data.data.pairing_code }); qc.invalidateQueries({ queryKey: ['kiosk-devices'] }) } })
+  const remove = useMutation({ mutationFn: (d) => kioskAdminApi.remove(d.id), onSuccess: () => { setConfirming(null); qc.invalidateQueries({ queryKey: ['kiosk-devices'] }) } })
   const rows = (data ?? []).filter((d) => d.state !== 'revoked')
 
   return (
@@ -40,7 +42,7 @@ export default function KioskDevicesPage() {
         {[
           ['1. Add a device', 'Pick the branch and give it a name, e.g. “Showroom counter”. You get an 8-letter pairing code.'],
           ['2. Pair it', <>On the shop phone or tablet open <span className="font-medium text-slate-900">{window.location.origin}/kiosk</span> (or the PeopleNex app → “Use as shop punch device”) and enter the code.</>],
-          ['3. Staff set a PIN', 'Each person sets a 4–6 digit punch PIN in the app (Me → Punch PIN) or on the web (Security). You can also set one for them on their profile.'],
+          ['3. Staff set a PIN', 'Each person sets a 6-digit punch PIN in the app (Me → Punch PIN) or on the web (Security). You can also set one for them on their profile.'],
         ].map(([t, d]) => <div key={t}><p className="mb-1 font-semibold text-slate-900">{t}</p><p>{d}</p></div>)}
       </Card>
 
@@ -49,17 +51,17 @@ export default function KioskDevicesPage() {
           <Table rows={rows}
             empty={<EmptyState icon={Tablet} title="No shop devices yet" description="Add one for each counter or gate where staff punch." />}
             columns={[
-              { key: 'name', label: 'Device', render: (d) => <div><p className="font-medium text-slate-900">{d.name}</p><p className="text-xs text-slate-400">{d.branch?.name}</p></div> },
+              { key: 'name', label: 'Device', render: (d) => <div><p className="font-medium text-slate-900">{d.name}</p><p className="text-xs text-slate-500">{d.branch?.name}</p></div> },
               { key: 'state', label: 'Status', render: (d) => <StatusPill tone={STATE[d.state][0]} label={STATE[d.state][1]} /> },
               { key: 'last', label: 'Last used', render: (d) => <span className="text-slate-500">{d.state === 'paired' ? ago(d.last_seen_at) : '—'}</span> },
               {
                 key: 'actions', label: '', align: 'right', render: (d) => (
                   <div className="flex justify-end gap-2">
                     <Button size="sm" variant="secondary" icon={KeyRound} loading={newCode.isPending && newCode.variables?.id === d.id}
-                      onClick={() => { if (d.state !== 'paired' || confirm('Issue a new code? The phone using this device now will be signed out.')) newCode.mutate(d) }}>
+                      onClick={() => (d.state === 'paired' ? setConfirming({ action: 'code', device: d }) : newCode.mutate(d))}>
                       {d.state === 'paired' ? 'Move to new phone' : 'New code'}
                     </Button>
-                    <Button size="sm" variant="ghost" icon={Trash2} onClick={() => { if (confirm(`Remove “${d.name}”? It stops punching at once.`)) remove.mutate(d) }}>Remove</Button>
+                    <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setConfirming({ action: 'remove', device: d })}>Remove</Button>
                   </div>
                 ),
               },
@@ -70,6 +72,11 @@ export default function KioskDevicesPage() {
 
       {adding && <AddDevice onClose={() => setAdding(false)} onCreated={(device) => { setAdding(false); setCode({ device, code: device.pairing_code }) }} />}
       {code && <PairingCode {...code} onClose={() => setCode(null)} />}
+      {confirming && (confirming.action === 'code'
+        ? <ConfirmDialog title="Issue a new code?" message="The phone using this device now will be signed out." confirmLabel="Issue new code"
+            isPending={newCode.isPending} error={newCode.error} onConfirm={() => newCode.mutate(confirming.device)} onCancel={() => setConfirming(null)} />
+        : <ConfirmDialog danger title={`Remove “${confirming.device.name}”?`} message="It stops punching at once." confirmLabel="Remove"
+            isPending={remove.isPending} error={remove.error} onConfirm={() => remove.mutate(confirming.device)} onCancel={() => setConfirming(null)} />)}
     </div>
   )
 }

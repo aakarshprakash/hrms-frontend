@@ -6,7 +6,7 @@ import { dateLabel } from '@/lib/format'
 import { leaveRange, num } from '@/lib/leave'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { Modal, Button, Field, Input, ErrorBanner, EmptyState } from '@/components/ui/kit'
+import { Modal, Button, Field, Input, ErrorBanner, EmptyState, QueryError } from '@/components/ui/kit'
 import { LeaveTypeChip } from './BalanceCards'
 
 /**
@@ -19,7 +19,7 @@ export function LedgerModal({ balanceId, title, canAdjust = false, onClose }) {
   const [adjusting, setAdjusting] = useState(false)
   const [form, setForm] = useState({ direction: 1, days: '1', note: '' })
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['leave-ledger', balanceId],
     queryFn: () => leaveApi.transactions(balanceId).then((r) => r.data),
     enabled: !!balanceId,
@@ -50,7 +50,9 @@ export function LedgerModal({ balanceId, title, canAdjust = false, onClose }) {
       title={title ?? 'Leave balance history'}
       subtitle={balance ? `Leave year ${balance.year} · every credit and debit, oldest first` : undefined}
       footer={canAdjust && balance && !adjusting ? <Button variant="secondary" icon={Plus} onClick={() => setAdjusting(true)}>Adjust balance</Button> : undefined}>
-      {isLoading ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : (
+      {isLoading ? <div className="flex justify-center py-12"><Spinner className="h-7 w-7" /></div> : error ? (
+        <QueryError title="Couldn’t load the balance history" onRetry={refetch} retrying={isFetching} error={error} />
+      ) : (
         <div className="space-y-4">
           {balance && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
@@ -71,7 +73,7 @@ export function LedgerModal({ balanceId, title, canAdjust = false, onClose }) {
               <ErrorBanner error={adjust.error} />
               <div className="grid gap-3 sm:grid-cols-[auto_110px_1fr]">
                 <Field label="Type">
-                  <div className="flex rounded-xl border border-slate-200 bg-white p-0.5">
+                  <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
                     {[[1, 'Credit', Plus], [-1, 'Debit', Minus]].map(([dir, label, Icon]) => (
                       <button key={dir} type="button" onClick={() => setForm({ ...form, direction: dir })}
                         className={cn('flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold',
@@ -97,7 +99,7 @@ export function LedgerModal({ balanceId, title, canAdjust = false, onClose }) {
             <div className="overflow-hidden rounded-xl border border-slate-200">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-[12px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="px-4 py-2.5">Date</th>
                     <th className="px-4 py-2.5">Entry</th>
                     <th className="px-4 py-2.5 text-right">Days</th>
@@ -114,7 +116,7 @@ export function LedgerModal({ balanceId, title, canAdjust = false, onClose }) {
                           <p className="font-medium text-slate-800">{t.label}</p>
                           <p className="text-xs text-slate-500">
                             {t.leave ? leaveRange(t.leave, { year: true }) : t.note}
-                            {t.creator && <span className="text-slate-400"> · by {t.creator.name}</span>}
+                            {t.creator && <span className="text-slate-500"> · by {t.creator.name}</span>}
                           </p>
                         </td>
                         <td className={cn('whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums', positive ? 'text-emerald-600' : 'text-rose-600')}>

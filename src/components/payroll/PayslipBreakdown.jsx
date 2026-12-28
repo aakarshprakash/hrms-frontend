@@ -12,13 +12,13 @@ export default function PayslipBreakdown({ row }) {
   const v2 = (b.version ?? 1) >= 2
   const att = b.attendance
 
-  // v2: earnings at their full rate; what attendance took off shows as Loss of pay under deductions.
+  // v2: earnings at their rate for the employed days; what absences took off shows as Loss of pay under deductions.
   const lop = lopAmount(b)
   const lopDays = att?.lop_days ?? row.lop_days
   const earnings = v2
     ? (b.earnings ?? []).map((e) => ({
         name: e.name, note: e.note,
-        amount: e.kind === 'structure' && e.prorated && e.monthly !== null && e.monthly !== undefined ? e.monthly : e.earned,
+        amount: e.kind === 'structure' && e.prorated && e.monthly !== null && e.monthly !== undefined ? (e.rate ?? e.monthly) : e.earned,
       }))
     : [
         ...(b.earnings ?? []).map((e) => ({ name: e.name, amount: e.amount, note: e.note })),
@@ -61,7 +61,7 @@ export default function PayslipBreakdown({ row }) {
             ['Late marks', att?.late_marks],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl bg-slate-50 px-3 py-2 text-center">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+              <p className="text-2xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
               <p className="text-base font-bold text-slate-800">{days(value)}</p>
             </div>
           ))}
@@ -73,7 +73,7 @@ export default function PayslipBreakdown({ row }) {
         <LineTable title="Deductions" rows={deductions} total={totalDeductions} totalLabel="Total deductions" tone="rose" />
       </div>
 
-      <div className="flex items-center justify-between rounded-2xl bg-slate-900 px-5 py-4 text-white">
+      <div className="flex items-center justify-between rounded-xl bg-slate-900 px-5 py-4 text-white">
         <span className="text-sm font-medium text-slate-300">Net pay</span>
         <span className="text-2xl font-bold">{money(net, { paise: true })}</span>
       </div>
@@ -99,19 +99,19 @@ function LineTable({ title, rows, total, totalLabel, tone, showRate }) {
     <div className="overflow-hidden rounded-xl border border-slate-200">
       <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-2">
         <span className={`text-xs font-semibold uppercase tracking-wide ${tones[tone]}`}>{title}</span>
-        {showRate && <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Rate · Earned</span>}
+        {showRate && <span className="text-2xs font-semibold uppercase tracking-wide text-slate-500">Rate · Earned</span>}
       </div>
       <div className="divide-y divide-slate-50">
-        {rows.length === 0 && <p className="px-4 py-3 text-sm text-slate-400">None</p>}
+        {rows.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">None</p>}
         {rows.map((r, i) => (
           <div key={`${r.name}-${i}`} className="flex items-start justify-between gap-3 px-4 py-2 text-sm">
             <div className="min-w-0">
               <p className="text-slate-700">{r.name}</p>
-              {r.note && <p className="text-[12px] text-slate-400">{r.note}</p>}
+              {r.note && <p className="text-xs text-slate-500">{r.note}</p>}
             </div>
             <div className="text-right">
               {showRate && r.rate !== null && r.rate !== undefined && Number(r.rate) !== Number(r.amount) && (
-                <span className="mr-2 text-xs text-slate-400 line-through">{money(r.rate)}</span>
+                <span className="mr-2 text-xs text-slate-500 line-through">{money(r.rate)}</span>
               )}
               <span className="font-medium text-slate-900">{money(r.amount, { paise: true })}</span>
             </div>

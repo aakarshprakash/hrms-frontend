@@ -10,6 +10,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Modal, Field, Input, Textarea, Tabs, Table, StatusPill, EmptyState, ErrorBanner, Avatar, Pagination } from '@/components/ui/kit'
+import { dateLabel } from '@/lib/format'
 
 const schema = z.object({
   date: z.string().min(1, 'Pick the day you worked extra'),
@@ -18,7 +19,7 @@ const schema = z.object({
 })
 
 const STATUS_FILTERS = [{ key: '', label: 'All' }, { key: 'pending', label: 'Pending' }, { key: 'approved', label: 'Approved' }, { key: 'rejected', label: 'Rejected' }]
-const day = (v) => new Date(String(v).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const day = (v) => dateLabel(new Date(String(v).slice(0, 10) + 'T00:00:00'), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const who = (e) => `${e?.first_name ?? ''} ${e?.last_name ?? ''}`.trim()
 const hrs = (h) => `${Number(h ?? 0).toString().replace(/\.0+$/, '')}h`
 
@@ -107,7 +108,7 @@ export default function OvertimePage() {
     { key: 'reason', label: 'Work done', render: (r) => <span className="line-clamp-2 max-w-sm text-slate-600">{r.reason ?? '—'}</span> },
     { key: 'status', label: 'Status', render: (r) => <StatusPill status={r.status} /> },
     { key: 'note', label: 'Approver note', render: (r) => (
-      <span className="text-xs text-slate-500">{r.comments ?? ''}{r.approver && <span className="block text-slate-400">— {r.approver.name}</span>}</span>
+      <span className="text-xs text-slate-500">{r.comments ?? ''}{r.approver && <span className="block text-slate-500">— {r.approver.name}</span>}</span>
     ) },
   ]
 
@@ -122,7 +123,7 @@ export default function OvertimePage() {
           {user?.employee_id && <Button icon={Plus} onClick={() => setComposing(true)}>Claim overtime</Button>}
         </>} />
 
-      {flash && <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[14px] font-medium text-emerald-700">{flash}</div>}
+      {flash && <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700">{flash}</div>}
 
       {seesOthers && user?.employee_id && (
         <Tabs className="mb-4" value={tab} onChange={(k) => { setTab(k); setPage(1) }}

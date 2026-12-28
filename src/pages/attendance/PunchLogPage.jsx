@@ -5,7 +5,7 @@ import { attendanceApi } from '@/lib/api/attendance'
 import { branchApi } from '@/lib/api/departments'
 import { employeeApi } from '@/lib/api/employees'
 import { useRole } from '@/hooks/useRole'
-import { dateLabel } from '@/lib/format'
+import { dateLabel, timeLabel, todayISO } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Modal, Field, Input, Select, Tabs, Table, StatusPill, EmptyState, ErrorBanner, Pagination } from '@/components/ui/kit'
 
@@ -22,7 +22,7 @@ const SOURCE_META = {
 function localTime(value) {
   if (!value) return '—'
   const d = new Date(value.replace(' ', 'T'))
-  return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+  return `${dateLabel(d, { day: 'numeric', month: 'short' })}, ${timeLabel(d)}`
 }
 
 export default function PunchLogPage() {
@@ -53,8 +53,8 @@ export default function PunchLogPage() {
 function PunchTable() {
   // Default range: the last seven days.
   const [filters, setFilters] = useState(() => ({
-    from: new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10),
-    to: new Date().toISOString().slice(0, 10),
+    from: todayISO(new Date(Date.now() - 6 * 864e5)),
+    to: todayISO(),
     source: '',
     employee_id: '',
   }))
@@ -90,7 +90,7 @@ function PunchTable() {
               {employees.map((e) => (
                 <button key={e.id} className="block w-full px-3 py-1.5 text-left text-sm hover:bg-slate-50"
                   onClick={() => { set({ employee_id: e.id }); setSearch(`${e.first_name} ${e.last_name}`) }}>
-                  {e.first_name} {e.last_name} <span className="text-xs text-slate-400">{e.employee_code}</span>
+                  {e.first_name} {e.last_name} <span className="text-xs text-slate-500">{e.employee_code}</span>
                 </button>
               ))}
             </div>
@@ -103,7 +103,7 @@ function PunchTable() {
             columns={[
               { key: 'when', label: 'Punched at (local)', render: (p) => <span className="font-medium text-slate-800">{localTime(p.punched_at_local)}</span> },
               { key: 'employee', label: 'Employee', render: (p) => p.employee
-                ? <div><p className="text-slate-800">{p.employee.first_name} {p.employee.last_name}</p><p className="text-xs text-slate-400">{p.employee.employee_code}</p></div>
+                ? <div><p className="text-slate-800">{p.employee.first_name} {p.employee.last_name}</p><p className="text-xs text-slate-500">{p.employee.employee_code}</p></div>
                 : <span className="text-xs text-amber-700">Unmapped code {p.device_emp_code}</span> },
               { key: 'source', label: 'Source', render: (p) => {
                 const m = SOURCE_META[p.source] ?? SOURCE_META.import
@@ -111,7 +111,7 @@ function PunchTable() {
               } },
               { key: 'code', label: 'Device code', render: (p) => <span className="font-mono text-xs text-slate-500">{p.device_emp_code ?? '—'}</span> },
               { key: 'branch', label: 'Branch', render: (p) => <span className="text-xs text-slate-500">{p.branch?.name}</span> },
-              { key: 'day', label: 'Counted on', render: (p) => p.attendance_date ? dateLabel(p.attendance_date, { day: 'numeric', month: 'short' }) : <span className="text-xs text-slate-400">not yet</span> },
+              { key: 'day', label: 'Counted on', render: (p) => p.attendance_date ? dateLabel(p.attendance_date, { day: 'numeric', month: 'short' }) : <span className="text-xs text-slate-500">not yet</span> },
             ]} />
         )}
       </Card>
@@ -145,7 +145,7 @@ function MapCodeModal({ code, onClose }) {
   const [employeeId, setEmployeeId] = useState('')
   const { data: employees = [] } = useQuery({
     queryKey: ['employees', 'map-code', code.branch_id],
-    queryFn: () => employeeApi.list({ branch_id: code.branch_id, status: 'active', per_page: 200 }).then((r) => r.data?.data ?? []),
+    queryFn: () => employeeApi.list({ branch_id: code.branch_id, status: 'active', per_page: 200, fields: 'lite' }).then((r) => r.data?.data ?? []),
   })
   const map = useMutation({
     mutationFn: () => attendanceApi.mapDeviceCode(employeeId, { device_emp_code: code.device_emp_code }),
@@ -169,7 +169,7 @@ function MapCodeModal({ code, onClose }) {
 
 function ReprocessModal({ onClose }) {
   const qc = useQueryClient()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISO()
   const [form, setForm] = useState({ from: today.slice(0, 8) + '01', to: today, branch_id: '' })
   const { data: branches = [] } = useQuery({ queryKey: ['branches'], queryFn: () => branchApi.list().then((r) => r.data?.data ?? []) })
   const run = useMutation({

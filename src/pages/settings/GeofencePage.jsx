@@ -8,6 +8,7 @@ import { attendanceApi } from '@/lib/api/attendance'
 import { apiError } from '@/lib/api/axios'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import {
   PageHeader, Card, Button, Field, Input, Select, Toggle, StatusPill, ErrorBanner, EmptyState, Tabs, Modal, IconButton, Table, Pagination,
 } from '@/components/ui/kit'
@@ -80,9 +81,9 @@ function MasterSettings({ master, siteCount }) {
     <Card className={cn('border-2', master.enabled ? 'border-emerald-200' : 'border-slate-200')}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', master.enabled ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400')}><ShieldCheck size={22} /></span>
+          <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', master.enabled ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500')}><ShieldCheck size={22} /></span>
           <div>
-            <p className="text-[16px] font-semibold text-slate-900">Master settings</p>
+            <p className="text-base font-semibold text-slate-900">Master settings</p>
             <p className="text-xs text-slate-500">Applies to every branch and employee unless they’re excluded below.</p>
             <p className="mt-1.5 text-xs text-slate-600">
               <span className="font-semibold text-slate-900">{restricted}</span> employee(s) {master.enabled ? 'geo-fenced' : 'will be geo-fenced when this is on'} · <span className="font-semibold text-slate-900">{people.anywhere ?? 0}</span> can punch anywhere · {siteCount} site{siteCount === 1 ? '' : 's'}
@@ -99,11 +100,11 @@ function MasterSettings({ master, siteCount }) {
           <Toggle checked={form.require_location} onChange={(v) => set({ require_location: v })} label="Require location"
             description="Refuse web / app punches when the device doesn’t share its location." />
           <Field label="Default radius for new sites">
-            <div className="flex items-center gap-2"><Input type="number" min={25} max={50000} className="w-28" value={form.default_radius} onChange={(e) => set({ default_radius: e.target.value })} /><span className="text-xs text-slate-400">metres</span></div>
+            <div className="flex items-center gap-2"><Input type="number" min={25} max={50000} className="w-28" value={form.default_radius} onChange={(e) => set({ default_radius: e.target.value })} /><span className="text-xs text-slate-500">metres</span></div>
           </Field>
         </div>
         <div className="space-y-2">
-          <p className="text-[14px] font-medium text-slate-700">Punches from outside a site</p>
+          <p className="text-sm font-medium text-slate-700">Punches from outside a site</p>
           {[
             ['block', ShieldCheck, 'Block them', 'The punch is refused, with the distance shown.'],
             ['flag', ShieldAlert, 'Allow, but flag for HR', 'Counted, and listed in Location exceptions.'],
@@ -111,7 +112,7 @@ function MasterSettings({ master, siteCount }) {
             <button key={key} type="button" onClick={() => set({ mode: key })}
               className={cn('flex w-full gap-2.5 rounded-lg border p-3 text-left', form.mode === key ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500' : 'border-slate-200 hover:bg-slate-50')}>
               <Icon size={18} className={form.mode === key ? 'text-blue-600' : 'text-slate-400'} />
-              <span><span className="block text-[14px] font-medium text-slate-900">{title}</span><span className="block text-xs text-slate-500">{text}</span></span>
+              <span><span className="block text-sm font-medium text-slate-900">{title}</span><span className="block text-xs text-slate-500">{text}</span></span>
             </button>
           ))}
         </div>
@@ -132,6 +133,7 @@ function BranchFence({ branch, master }) {
   const [editing, setEditing] = useState(null)
   const [preview, setPreview] = useState(branch.sites[0]?.id ?? null)
   const [test, setTest] = useState(null)
+  const [removing, setRemoving] = useState(null)
   const [locError, setLocError] = useState(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['geofences'] })
   const save = useMutation({ mutationFn: () => attendanceApi.saveGeofence(branch.id, { enabled: form.enabled, mode: form.mode || null }), onSuccess: refresh })
@@ -156,7 +158,7 @@ function BranchFence({ branch, master }) {
     <Card padded={false}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div>
-          <p className="flex items-center gap-2 text-[16px] font-semibold text-slate-900"><Building2 size={16} className="text-slate-400" />{branch.name}</p>
+          <p className="flex items-center gap-2 text-base font-semibold text-slate-900"><Building2 size={16} className="text-slate-400" />{branch.name}</p>
           <p className="text-xs text-slate-500">{[branch.address, branch.city].filter(Boolean).join(', ') || 'No address on file'}
             {' · '}{people.branch} at branch premises · {people.anywhere} anywhere · {people.sites} on specific sites</p>
         </div>
@@ -177,17 +179,18 @@ function BranchFence({ branch, master }) {
           ) : (
             <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
               {branch.sites.map((x) => (
-                <div key={x.id} onClick={() => setPreview(x.id)}
+                <div key={x.id} onClick={() => setPreview(x.id)} role="button" tabIndex={0} aria-pressed={shown?.id === x.id} aria-label={`Show ${x.name} on the map`}
+                  onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPreview(x.id) } }}
                   className={cn('flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors', shown?.id === x.id ? 'bg-blue-50/60' : 'hover:bg-slate-50')}>
-                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', x.is_active ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-400')}><MapPin size={15} /></span>
+                  <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', x.is_active ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500')}><MapPin size={15} /></span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px] font-medium text-slate-900">{x.name}{!x.is_active && <span className="ml-1.5 text-xs font-normal text-slate-400">(paused)</span>}</p>
+                    <p className="truncate text-sm font-medium text-slate-900">{x.name}{!x.is_active && <span className="ml-1.5 text-xs font-normal text-slate-500">(paused)</span>}</p>
                     <p className="truncate text-xs text-slate-500">{x.radius_m} m radius · {Number(x.latitude).toFixed(5)}, {Number(x.longitude).toFixed(5)}{x.assigned > 0 && ` · ${x.assigned} assigned`}</p>
                   </div>
                   <a href={`https://www.google.com/maps?q=${x.latitude},${x.longitude}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
-                    className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Open in Google Maps"><ExternalLink size={14} /></a>
+                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700" title="Open in Google Maps" aria-label={`Open ${x.name} in Google Maps`}><ExternalLink size={14} /></a>
                   <IconButton icon={Pencil} label="Edit" tone="primary" onClick={(e) => { e.stopPropagation(); setEditing(x) }} />
-                  <IconButton icon={Trash2} label="Remove" tone="danger" onClick={(e) => { e.stopPropagation(); if (confirm(`Remove “${x.name}”?`)) remove.mutate(x.id) }} />
+                  <IconButton icon={Trash2} label="Remove" tone="danger" onClick={(e) => { e.stopPropagation(); setRemoving(x) }} />
                 </div>
               ))}
             </div>
@@ -195,10 +198,12 @@ function BranchFence({ branch, master }) {
           {shown && (
             <div className="overflow-hidden rounded-lg border border-slate-200">
               <iframe title={`Map of ${shown.name}`} src={mapSrc(Number(shown.latitude), Number(shown.longitude), shown.radius_m)} className="h-52 w-full" loading="lazy" />
-              <p className="bg-slate-50 px-3 py-1.5 text-[12px] text-slate-500">{shown.name}: the pin is the centre; the fence is a {shown.radius_m} m circle around it.</p>
+              <p className="bg-slate-50 px-3 py-1.5 text-xs text-slate-500">{shown.name}: the pin is the centre; the fence is a {shown.radius_m} m circle around it.</p>
             </div>
           )}
-          <ErrorBanner error={remove.error} message={remove.error ? apiError(remove.error) : undefined} />
+          {removing && <ConfirmDialog danger title={`Remove “${removing.name}”?`} message="People assigned to it can no longer punch from this site."
+            confirmLabel="Remove" isPending={remove.isPending} error={remove.error}
+            onConfirm={() => remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })} onCancel={() => { setRemoving(null); remove.reset() }} />}
         </div>
 
         {/* Branch behaviour */}
@@ -280,7 +285,7 @@ function SiteModal({ branch, site, defaultRadius, onClose, onSaved }) {
               </button>
             ))}
             <Input type="number" min={25} max={50000} className="w-28" value={form.radius_m} onChange={(e) => set({ radius_m: e.target.value })} />
-            <span className="text-xs text-slate-400">metres</span>
+            <span className="text-xs text-slate-500">metres</span>
           </div>
         </Field>
         <Field label="Address (optional)"><Input value={form.address} onChange={(e) => set({ address: e.target.value })} /></Field>
@@ -321,9 +326,9 @@ function EmployeeRules({ branches }) {
       <div className="grid gap-3 md:grid-cols-3">
         {[['branch', Building2, 'On — branch sites', 'Can punch at any site of their branch. The default.'], ['anywhere', Navigation, 'Off — punch anywhere', 'Sales, drivers, travelling staff. Location is still recorded.'], ['sites', MapPin, 'On — specific sites', 'Only the sites you pick, even another branch’s.']]
           .map(([key, Icon, title, text]) => (
-            <div key={key} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div key={key} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', MODE_ICON[key])}><Icon size={17} /></span>
-              <div><p className="text-[14px] font-semibold text-slate-900">{title}</p><p className="text-xs text-slate-500">{text}</p></div>
+              <div><p className="text-sm font-semibold text-slate-900">{title}</p><p className="text-xs text-slate-500">{text}</p></div>
             </div>
           ))}
       </div>
@@ -349,13 +354,13 @@ function EmployeeRules({ branches }) {
               {Object.entries(MODE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </Select>
             {rule.mode === 'sites' && (
-              <div className="flex max-w-xl flex-wrap gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2">
+              <div className="flex max-w-xl flex-wrap gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
                 {sitesByBranch.length === 0 && <span className="text-xs text-slate-500">Add sites first.</span>}
                 {sitesByBranch.flatMap((b) => b.sites.map((x) => (
                   <label key={x.id} className="flex items-center gap-1.5 text-xs text-slate-700">
                     <input type="checkbox" checked={rule.site_ids.includes(x.id)}
                       onChange={(e) => setRule({ ...rule, site_ids: e.target.checked ? [...rule.site_ids, x.id] : rule.site_ids.filter((i) => i !== x.id) })} />
-                    {x.name} <span className="text-slate-400">({b.name})</span>
+                    {x.name} <span className="text-slate-500">({b.name})</span>
                   </label>
                 )))}
               </div>
@@ -373,14 +378,14 @@ function EmployeeRules({ branches }) {
               { key: 'select', label: <input type="checkbox" aria-label="Select all on this page" checked={allOnPage}
                 onChange={() => setSelected(allOnPage ? selected.filter((id) => !rows.some((r) => r.id === id)) : [...new Set([...selected, ...rows.map((r) => r.id)])])} />,
               render: (r) => <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} onClick={(e) => e.stopPropagation()} aria-label={`Select ${r.name}`} /> },
-              { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-400">{r.employee_code}</p></div> },
+              { key: 'name', label: 'Employee', render: (r) => <div><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-500">{r.employee_code}</p></div> },
               { key: 'branch', label: 'Branch' },
               { key: 'mode', label: 'Geo-fencing', render: (r) => (
                 <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                   <Toggle checked={r.mode !== 'anywhere'} disabled={quick.isPending && quick.variables?.id === r.id}
                     onChange={(on) => quick.mutate({ id: r.id, on })} />
                   <StatusPill tone={MODE_TONE[r.mode]} label={MODE_LABEL[r.mode]} dot={false} />
-                  {r.mode === 'sites' && r.sites.map((x) => <span key={x.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-[12px] text-slate-600">{x.name}</span>)}
+                  {r.mode === 'sites' && r.sites.map((x) => <span key={x.id} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{x.name}</span>)}
                 </div>
               ) },
             ]} />

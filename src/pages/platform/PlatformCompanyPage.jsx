@@ -6,7 +6,8 @@ import { platformApi } from '@/lib/api/platform'
 import SubscriptionPanel from './SubscriptionPanel'
 import { enterSupportMode } from '@/lib/session'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, CardHeader, Button, Modal, Field, Textarea, StatusPill, StatCard, ErrorBanner, Table, Tabs } from '@/components/ui/kit'
+import { PageHeader, Card, CardHeader, Button, Modal, Field, Textarea, StatusPill, StatCard, ErrorBanner, Table, Tabs, QueryError } from '@/components/ui/kit'
+import { dateLabel, dateTimeLabel } from '@/lib/format'
 
 const MOBILE_OPTIONS = [
   { key: 'plan', label: 'Follow the plan' },
@@ -45,7 +46,7 @@ export default function PlatformCompanyPage() {
   const [reason, setReason] = useState('')
   const [entering, setEntering] = useState(false)
 
-  const { data: company, isLoading } = useQuery({
+  const { data: company, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['platform-company', id],
     queryFn: () => platformApi.company(id).then((r) => r.data.data),
   })
@@ -71,6 +72,7 @@ export default function PlatformCompanyPage() {
     }
   }
 
+  if (loadError && !company) return <Card><QueryError title="Couldn’t load this organisation" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !company) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   const statusActions = {
@@ -86,7 +88,7 @@ export default function PlatformCompanyPage() {
       </Link>
 
       <PageHeader icon={Building2} title={company.name}
-        subtitle={`${company.slug} · ${company.industry} · created ${new Date(company.created_at).toLocaleDateString()}`}
+        subtitle={`${company.slug} · ${company.industry} · created ${dateLabel(company.created_at)}`}
         actions={<>
           {statusActions.map((a) => (
             <Button key={a.to} variant={a.variant} icon={a.icon} onClick={() => setStatusModal(a)}>{a.label}</Button>
@@ -102,7 +104,7 @@ export default function PlatformCompanyPage() {
         <StatCard label="Branches" value={company.branches_count} icon={MapPin} />
         <StatCard label="Active employees" value={company.active_employees_count} icon={Users} tone="purple" />
         <StatCard label="User accounts" value={company.users_count} icon={ShieldCheck} tone="teal" />
-        <StatCard label="Last activity" value={company.last_activity_at ? new Date(company.last_activity_at).toLocaleDateString() : '—'} tone="slate" />
+        <StatCard label="Last activity" value={dateLabel(company.last_activity_at)} tone="slate" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -115,10 +117,10 @@ export default function PlatformCompanyPage() {
           ]} rows={company.branches ?? []} />
         </Card>
         <Card padded={false}>
-          <CardHeader title="Tenant admins" icon={ShieldCheck} subtitle="Accounts with full control of this organisation" />
+          <CardHeader title="Company Owners" icon={ShieldCheck} subtitle="Accounts with full control of this organisation" />
           <Table columns={[
-            { key: 'name', label: 'Name', render: (u) => <div><p className="font-medium text-slate-800">{u.name}</p><p className="text-xs text-slate-400">{u.email}</p></div> },
-            { key: 'last_login_at', label: 'Last sign-in', render: (u) => <span className="text-xs text-slate-500">{u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'Never'}</span> },
+            { key: 'name', label: 'Name', render: (u) => <div><p className="font-medium text-slate-800">{u.name}</p><p className="text-xs text-slate-500">{u.email}</p></div> },
+            { key: 'last_login_at', label: 'Last sign-in', render: (u) => <span className="text-xs text-slate-500">{u.last_login_at ? dateTimeLabel(u.last_login_at) : 'Never'}</span> },
             { key: 'is_active', label: 'Status', render: (u) => <StatusPill status={u.is_active ? 'active' : 'inactive'} /> },
           ]} rows={company.admins ?? []} />
         </Card>

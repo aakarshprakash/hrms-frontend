@@ -56,7 +56,7 @@ export default function ResetPasswordModal({ target, onClose }) {
         <div className="space-y-4">
           <div className="flex items-start gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-emerald-900">
             <ShieldCheck size={18} className="mt-0.5 shrink-0 text-emerald-600" />
-            <p className="text-[14px]">
+            <p className="text-sm">
               {credentials.created ? <>A login was created for <b>{target.name}</b>.</> : <><b>{target.name}</b> has been signed out everywhere.</>}
               {' '}They must choose a new password the next time they sign in.
             </p>
@@ -64,16 +64,16 @@ export default function ResetPasswordModal({ target, onClose }) {
 
           {credentials.password && (
             <div>
-              <p className="mb-1.5 text-[13px] font-semibold text-slate-600">Temporary password</p>
+              <p className="mb-1.5 text-xs font-semibold text-slate-600">Temporary password</p>
               <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 pl-4">
-                <code className="flex-1 select-all break-all font-mono text-[18px] font-bold tracking-wider text-slate-900">{credentials.password}</code>
+                <code className="flex-1 select-all break-all font-mono text-lg font-bold tracking-wider text-slate-900">{credentials.password}</code>
                 <Button size="sm" variant="secondary" icon={copied ? Check : Copy} onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
               </div>
-              <p className="mt-1.5 text-[12px] text-slate-500">Shown only now. If you close this you would need to reset again.</p>
+              <p className="mt-1.5 text-xs text-slate-500">Shown only now. If you close this you would need to reset again.</p>
             </div>
           )}
 
-          <p className={cn('flex items-start gap-2 text-[13px]', credentials.email_sent ? 'text-slate-600' : 'text-amber-700')}>
+          <p className={cn('flex items-start gap-2 text-xs', credentials.email_sent ? 'text-slate-600' : 'text-amber-700')}>
             <Mail size={14} className="mt-0.5 shrink-0" />
             {credentials.email_sent
               ? <>Emailed to {credentials.email}.</>
@@ -110,8 +110,8 @@ export default function ResetPasswordModal({ target, onClose }) {
           {MODES.map(([key, Icon, label, desc]) => (
             <button key={key} type="button" onClick={() => setMode(key)}
               className={cn('rounded-xl border-2 p-3 text-left transition-all', mode === key ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 hover:border-slate-300')}>
-              <p className="flex items-center gap-1.5 text-[14px] font-bold text-slate-800"><Icon size={14} className="text-blue-600" /> {label}</p>
-              <p className="mt-0.5 text-[12px] leading-snug text-slate-500">{desc}</p>
+              <p className="flex items-center gap-1.5 text-sm font-bold text-slate-800"><Icon size={14} className="text-blue-600" /> {label}</p>
+              <p className="mt-0.5 text-xs leading-snug text-slate-500">{desc}</p>
             </button>
           ))}
         </div>

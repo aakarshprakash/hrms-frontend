@@ -8,13 +8,14 @@ import {
 import { billingApi } from '@/lib/api/billing'
 import PlatformLicenses from './PlatformLicenses'
 import { saveBlob } from '@/lib/api/payroll'
-import { money, moneyShort, dateLabel } from '@/lib/format'
-import { SERIES, GRID, TICK } from '@/lib/chart'
+import { money, moneyShort, dateLabel, todayISO } from '@/lib/format'
+import { SERIES, GRID, TICK, CURSOR } from '@/lib/chart'
 import { cn } from '@/lib/utils'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { Spinner } from '@/components/ui/Spinner'
 import {
   PageHeader, Card, CardHeader, StatCard, Tabs, Table, StatusPill, EmptyState, Pagination, Button, Input, Select, Field, Modal,
-  ErrorBanner, ChartTooltip,
+  ErrorBanner, ChartTooltip, QueryError,
 } from '@/components/ui/kit'
 
 const TABS = [
@@ -52,10 +53,11 @@ export default function PlatformBillingPage() {
 }
 
 function Overview({ onTab }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['platform-revenue'],
     queryFn: () => billingApi.revenueOverview().then((r) => r.data.data),
   })
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load billing" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   const change = data.collected_last_month > 0 ? ((data.collected_this_month - data.collected_last_month) / data.collected_last_month) * 100 : null
@@ -64,7 +66,7 @@ function Overview({ onTab }) {
   return (
     <div className="space-y-6">
       {!data.online_payment && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] text-amber-900">
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <Info size={16} className="mt-0.5 shrink-0" />
           <p>Online payment is off — clients can only pay by bank transfer. Add <code className="font-mono">RAZORPAY_KEY_ID</code>, <code className="font-mono">RAZORPAY_KEY_SECRET</code> and <code className="font-mono">RAZORPAY_WEBHOOK_SECRET</code> to the backend <code className="font-mono">.env</code> to switch on Razorpay Checkout.</p>
         </div>
@@ -91,7 +93,7 @@ function Overview({ onTab }) {
                 <CartesianGrid vertical={false} stroke={GRID} />
                 <XAxis dataKey="label" tickLine={false} axisLine={false} tick={TICK} />
                 <YAxis tickLine={false} axisLine={false} tick={TICK} width={52} tickFormatter={(v) => moneyShort(v).replace('₹', '')} />
-                <Tooltip cursor={{ fill: '#f1f5f9' }} content={<ChartTooltip format={(v) => money(v)} />} />
+                <Tooltip cursor={CURSOR} content={<ChartTooltip format={(v) => money(v)} />} />
                 <Bar dataKey="collected" name="Collected" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
@@ -103,14 +105,14 @@ function Overview({ onTab }) {
           <CardHeader title="Clients by status" subtitle={`${Object.values(status).reduce((a, b) => a + b, 0)} organisations`} />
           <div className="divide-y divide-slate-100">
             {Object.entries(SUB_STATUS).map(([key, [tone, label]]) => (
-              <div key={key} className="flex items-center justify-between px-5 py-2.5 text-[14px]">
+              <div key={key} className="flex items-center justify-between px-5 py-2.5 text-sm">
                 <StatusPill tone={tone} label={label} />
                 <span className="font-semibold tabular-nums text-slate-900">{status[key] ?? 0}</span>
               </div>
             ))}
           </div>
           <div className="border-t border-slate-100 px-5 py-3">
-            <p className="text-[12px] font-semibold uppercase tracking-wider text-slate-400">Live plans</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Live plans</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {Object.entries(data.by_plan ?? {}).map(([plan, n]) => (
                 <span key={plan} className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">{plan} <span className="font-semibold">{n}</span></span>
@@ -130,7 +132,7 @@ function Overview({ onTab }) {
             empty={<EmptyState icon={Hourglass} title="No trials ending this week" />}
             columns={[
               { key: 'company', label: 'Organisation', render: (r) => <Link to={`/platform/companies/${r.company_id}`} className="font-medium text-slate-900 hover:text-blue-700">{r.company}</Link> },
-              { key: 'plan', label: 'Plan', render: (r) => <span>{r.plan} <span className="text-xs text-slate-400">· {CYCLE_LABEL[r.billing_cycle] ?? r.billing_cycle}</span></span> },
+              { key: 'plan', label: 'Plan', render: (r) => <span>{r.plan} <span className="text-xs text-slate-500">· {CYCLE_LABEL[r.billing_cycle] ?? r.billing_cycle}</span></span> },
               { key: 'ends', label: 'Ends', render: (r) => <span className="text-xs">{dateLabel(r.trial_ends_at)}</span> },
               { key: 'confirmed', label: 'Plan chosen', render: (r) => <StatusPill tone={r.plan_confirmed ? 'green' : 'amber'} label={r.plan_confirmed ? 'Yes — will bill' : 'No'} /> },
             ]} />
@@ -190,9 +192,9 @@ function Subscriptions() {
           empty={<EmptyState title="No subscriptions match" />}
           columns={[
             { key: 'company', label: 'Organisation', render: (r) => (
-              <div><p className="font-medium text-slate-900">{r.company}</p><p className="text-xs text-slate-400">{r.company_email}</p></div>
+              <div><p className="font-medium text-slate-900">{r.company}</p><p className="text-xs text-slate-500">{r.company_email}</p></div>
             ) },
-            { key: 'plan', label: 'Plan', render: (r) => <span>{r.plan?.name ?? '—'} <span className="text-xs text-slate-400">· {CYCLE_LABEL[r.billing_cycle] ?? r.billing_cycle}</span></span> },
+            { key: 'plan', label: 'Plan', render: (r) => <span>{r.plan?.name ?? '—'} <span className="text-xs text-slate-500">· {CYCLE_LABEL[r.billing_cycle] ?? r.billing_cycle}</span></span> },
             { key: 'status', label: 'Status', render: (r) => {
               const [tone, label] = SUB_STATUS[r.status] ?? ['slate', r.status]
               return <div className="flex flex-wrap gap-1"><StatusPill tone={tone} label={label} />{r.cancel_at_period_end && <StatusPill tone="amber" label="Cancelling" />}</div>
@@ -211,6 +213,7 @@ function Invoices() {
   const qc = useQueryClient()
   const [filters, setFilters] = useState({ search: '', status: '', page: 1 })
   const [settling, setSettling] = useState(null)
+  const [voiding, setVoiding] = useState(null)
   const { data, isLoading } = useQuery({
     queryKey: ['platform-invoices', filters],
     queryFn: () => billingApi.allInvoices(Object.fromEntries(Object.entries(filters).filter(([, v]) => v))).then((r) => r.data),
@@ -246,7 +249,7 @@ function Invoices() {
                   {i.status === 'issued' && <Button size="sm" variant="soft" icon={CheckCircle2} onClick={() => setSettling(i)}>Mark paid</Button>}
                   {i.status === 'issued' && (
                     <Button size="sm" variant="ghost" icon={Ban} loading={voidInvoice.isPending && voidInvoice.variables?.id === i.id}
-                      onClick={() => { if (confirm(`Void ${i.number}? It will no longer be payable.`)) voidInvoice.mutate(i) }}>Void</Button>
+                      onClick={() => setVoiding(i)}>Void</Button>
                   )}
                   <Button size="sm" variant="secondary" icon={Download} loading={pdf.isPending && pdf.variables?.id === i.id} onClick={() => pdf.mutate(i)}>PDF</Button>
                 </div>
@@ -257,12 +260,15 @@ function Invoices() {
         <ErrorBanner error={pdf.error ?? voidInvoice.error} className="m-4" />
       </Card>
       {settling && <MarkPaidModal invoice={settling} onClose={() => setSettling(null)} onDone={() => { setSettling(null); refresh() }} />}
+      {voiding && <ConfirmDialog danger title={`Void ${voiding.number}?`} message="It will no longer be payable."
+        confirmLabel="Void invoice" isPending={voidInvoice.isPending} error={voidInvoice.error}
+        onConfirm={() => voidInvoice.mutate(voiding, { onSuccess: () => setVoiding(null) })} onCancel={() => setVoiding(null)} />}
     </>
   )
 }
 
 function MarkPaidModal({ invoice, onClose, onDone }) {
-  const [form, setForm] = useState({ payment_method: 'bank_transfer', payment_reference: '', paid_at: new Date().toISOString().slice(0, 10) })
+  const [form, setForm] = useState({ payment_method: 'bank_transfer', payment_reference: '', paid_at: todayISO() })
   const save = useMutation({ mutationFn: () => billingApi.markInvoicePaid(invoice.id, form), onSuccess: onDone })
   return (
     <Modal title={`Record payment · ${invoice.number}`} subtitle={`${invoice.company_name} · ${money(invoice.total, { paise: true })}`} onClose={onClose}
@@ -315,13 +321,13 @@ function Payments() {
               { key: 'company', label: 'Organisation', render: (p) => <span className="font-medium text-slate-900">{p.company?.name ?? '—'}</span> },
               { key: 'invoice', label: 'Invoice', render: (p) => <span className="font-mono text-xs">{p.invoice?.number ?? '—'}</span> },
               { key: 'ids', label: 'Razorpay', render: (p) => (
-                <div className="font-mono text-[12px] text-slate-500"><p>{p.gateway_payment_id ?? '—'}</p><p className="text-slate-400">{p.gateway_order_id}</p></div>
+                <div className="font-mono text-xs text-slate-500"><p>{p.gateway_payment_id ?? '—'}</p><p className="text-slate-500">{p.gateway_order_id}</p></div>
               ) },
               { key: 'method', label: 'Method', render: (p) => <span className="text-xs uppercase">{p.method ?? '—'}</span> },
               { key: 'status', label: 'Status', render: (p) => (
                 <div>
                   <StatusPill tone={{ captured: 'green', created: 'slate', failed: 'red' }[p.status]} label={{ captured: 'Captured', created: 'Started', failed: 'Failed' }[p.status] ?? p.status} />
-                  {p.error && <p className="mt-0.5 max-w-[220px] truncate text-[12px] text-rose-600" title={p.error}>{p.error}</p>}
+                  {p.error && <p className="mt-0.5 max-w-[220px] truncate text-xs text-rose-600" title={p.error}>{p.error}</p>}
                 </div>
               ) },
               { key: 'amount', label: 'Amount', align: 'right', render: (p) => money(p.amount, { paise: true }) },

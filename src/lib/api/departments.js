@@ -31,6 +31,18 @@ export const branchApi = {
   remove: (id) => api.delete(`/branches/${id}`),
 }
 
+/** Legal entities (businesses) the branches belong to. */
+export const businessApi = {
+  list: () => api.get('/businesses'),
+  create: (data) => api.post('/businesses', data),
+  update: (id, data) => api.put(`/businesses/${id}`, data),
+  remove: (id) => api.delete(`/businesses/${id}`),
+}
+
+export const ownerDashboardApi = {
+  get: (params) => api.get('/dashboard/owner', { params }),
+}
+
 export const companyApi = {
   get: () => api.get('/company'),
   update: (data) => api.put('/company', data),

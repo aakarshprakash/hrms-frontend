@@ -5,7 +5,7 @@ import { companyApi } from '@/lib/api/departments'
 import { refreshSession } from '@/lib/session'
 import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, CardHeader, Button, Field, Input, Select, ErrorBanner } from '@/components/ui/kit'
+import { PageHeader, Card, CardHeader, Button, Field, Input, Select, ErrorBanner, QueryError } from '@/components/ui/kit'
 import EmployeeCodeSettings from './EmployeeCodeSettings'
 
 const INDUSTRIES = [
@@ -32,11 +32,12 @@ const STATUTORY_FIELDS = [
 ]
 
 export default function OrganisationSettingsPage() {
-  const { data: company, isLoading } = useQuery({
+  const { data: company, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['company'],
     queryFn: () => companyApi.get().then((r) => r.data?.data ?? r.data),
   })
 
+  if (loadError && !company) return <Card><QueryError title="Couldn’t load organisation settings" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !company) return <div className="flex justify-center py-24"><Spinner className="h-8 w-8" /></div>
 
   return (

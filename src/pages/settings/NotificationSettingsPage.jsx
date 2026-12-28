@@ -6,8 +6,9 @@ import { notificationApi } from '@/lib/api/notifications'
 import { useAuthStore } from '@/store/authStore'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, Tabs, Field, Input, Select, Toggle, StatusPill, ErrorBanner, EmptyState, Pagination, Table } from '@/components/ui/kit'
+import { PageHeader, Card, Button, Tabs, Field, Input, Select, Toggle, StatusPill, ErrorBanner, EmptyState, Pagination, Table, QueryError } from '@/components/ui/kit'
 import DailySummaryCard from '@/components/settings/DailySummaryCard'
+import { dateTimeLabel } from '@/lib/format'
 
 const CHANNEL_META = {
   email: { label: 'Email', icon: Mail },
@@ -18,7 +19,7 @@ const TEMPLATE_PROVIDERS = { sms: ['msg91'], whatsapp: ['meta', 'twilio'] }
 
 export default function NotificationSettingsPage() {
   const [tab, setTab] = useState('channels')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['notification-settings'],
     queryFn: () => notificationApi.settings().then((r) => r.data),
   })
@@ -32,7 +33,7 @@ export default function NotificationSettingsPage() {
         { key: 'events', label: 'What gets sent' },
         { key: 'log', label: 'Delivery log' },
       ]} />
-      {isLoading || !data ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : (
+      {loadError && !data ? <QueryError title="Couldn’t load notification settings" onRetry={reload} retrying={reloading} error={loadError} /> : isLoading || !data ? <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div> : (
         <>
           {tab === 'channels' && <Channels config={data} />}
           {tab === 'events' && <Events config={data} />}
@@ -182,7 +183,7 @@ function Events({ config }) {
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-[12px] font-semibold uppercase tracking-wide text-slate-500">
+            <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <th className="px-4 py-3">Event</th>
               {['in_app', 'email', 'sms', 'whatsapp'].map((c) => (
                 <th key={c} className={cn('px-3 py-3 text-center', !on(c) && 'text-slate-300')}>{c === 'in_app' ? 'In-app' : CHANNEL_META[c].label}</th>
@@ -197,7 +198,7 @@ function Events({ config }) {
         </table>
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
-        <p className="text-xs text-slate-400">Greyed-out channels are switched off under Channels. In-app notifications appear in the bell.</p>
+        <p className="text-xs text-slate-500">Greyed-out channels are switched off under Channels. In-app notifications appear in the bell.</p>
         <div className="flex items-center gap-2">
           {save.isSuccess && <span className="text-xs text-emerald-700">Saved</span>}
           <Button icon={Save} loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
@@ -211,7 +212,7 @@ function Events({ config }) {
 function GroupRows({ group, list, events, on, toggle, setField, needsTemplate }) {
   return (
     <>
-      <tr><td colSpan={5} className="bg-slate-50/40 px-4 pb-1 pt-3 text-[12px] font-semibold uppercase tracking-wide text-slate-400">{group}</td></tr>
+      <tr><td colSpan={5} className="bg-slate-50/40 px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{group}</td></tr>
       {list.map((e) => {
         const ev = events[e.key]
         const templated = ['sms', 'whatsapp'].filter((c) => ev.channels.includes(c) && on(c) && needsTemplate(c))
@@ -219,7 +220,7 @@ function GroupRows({ group, list, events, on, toggle, setField, needsTemplate })
           <tr key={e.key} className="border-b border-slate-100 align-top">
             <td className="px-4 py-3">
               <p className="font-medium text-slate-800">{e.label}</p>
-              <p className="text-xs text-slate-400">To the {e.to.toLowerCase()}</p>
+              <p className="text-xs text-slate-500">To the {e.to.toLowerCase()}</p>
               {templated.map((c) => (
                 <div key={c} className="mt-2 max-w-md space-y-1 rounded-lg bg-slate-50 p-2.5">
                   <div className="flex gap-2">
@@ -230,7 +231,7 @@ function GroupRows({ group, list, events, on, toggle, setField, needsTemplate })
                       <Input className="w-20 py-1.5 text-xs" value={ev.whatsapp_language ?? 'en'} onChange={(x) => setField(e.key, 'whatsapp_language', x.target.value)} />
                     )}
                   </div>
-                  <p className="text-[12px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {CHANNEL_META[c].label} variables in order: {e.variables.map((v, i) => `{{${i + 1}}} ${v}`).join(' · ')}
                   </p>
                 </div>
@@ -279,15 +280,15 @@ function DeliveryLog() {
           <Table rows={data?.data ?? []}
             empty={<EmptyState icon={Send} title="Nothing sent yet" description="Email, SMS and WhatsApp messages appear here with their delivery status." />}
             columns={[
-              { key: 'when', label: 'When', render: (l) => <span className="whitespace-nowrap text-xs text-slate-500">{new Date(l.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span> },
-              { key: 'to', label: 'To', render: (l) => <div><p className="text-slate-800">{l.user?.name ?? '—'}</p><p className="font-mono text-[12px] text-slate-400">{l.recipient}</p></div> },
+              { key: 'when', label: 'When', render: (l) => <span className="whitespace-nowrap text-xs text-slate-500">{dateTimeLabel(new Date(l.created_at))}</span> },
+              { key: 'to', label: 'To', render: (l) => <div><p className="text-slate-800">{l.user?.name ?? '—'}</p><p className="font-mono text-xs text-slate-500">{l.recipient}</p></div> },
               { key: 'channel', label: 'Channel', render: (l) => CHANNEL_META[l.channel]?.label ?? l.channel },
-              { key: 'event', label: 'Message', render: (l) => <div className="max-w-sm"><p className="truncate text-slate-700">{l.subject ?? l.body}</p><p className="text-[12px] text-slate-400">{l.event}{l.template && ` · template ${l.template}`}</p></div> },
+              { key: 'event', label: 'Message', render: (l) => <div className="max-w-sm"><p className="truncate text-slate-700">{l.subject ?? l.body}</p><p className="text-xs text-slate-500">{l.event}{l.template && ` · template ${l.template}`}</p></div> },
               { key: 'status', label: 'Status', render: (l) => (
                 <div>
                   <StatusPill tone={STATUS_TONE[l.status]} label={l.status[0].toUpperCase() + l.status.slice(1)} />
-                  {l.error && <p className="mt-1 max-w-[220px] text-[12px] text-rose-600">{l.error}</p>}
-                  {l.attempts > 1 && <p className="text-[12px] text-slate-400">{l.attempts} attempts</p>}
+                  {l.error && <p className="mt-1 max-w-[220px] text-xs text-rose-600">{l.error}</p>}
+                  {l.attempts > 1 && <p className="text-xs text-slate-500">{l.attempts} attempts</p>}
                 </div>
               ) },
             ]} />

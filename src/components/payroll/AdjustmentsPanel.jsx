@@ -6,6 +6,7 @@ import { employeeApi } from '@/lib/api/employees'
 import { money } from '@/lib/format'
 import { Card, CardHeader, Button, IconButton, Field, Input, Select, Toggle, ErrorBanner, EmptyState, Table, Modal } from '@/components/ui/kit'
 import { cn } from '@/lib/utils'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 
 /**
  * One-off earnings (incentives, arrears) and deductions (advance recovery)
@@ -27,7 +28,11 @@ export default function AdjustmentsPanel({ run, editable }) {
     qc.invalidateQueries({ queryKey: ['payroll-preview', String(run.id)] })
   }
 
-  const remove = useMutation({ mutationFn: (id) => payrollApi.deleteAdjustment(id), onSuccess: invalidate })
+  const [removing, setRemoving] = useState(null)
+  const remove = useMutation({
+    mutationFn: (id) => payrollApi.deleteAdjustment(id),
+    onSuccess: () => { setRemoving(null); invalidate() },
+  })
 
   const totals = useMemo(() => adjustments.reduce((acc, a) => {
     acc[a.component?.type === 'deduction' ? 'deductions' : 'earnings'] += Number(a.amount)
@@ -39,12 +44,11 @@ export default function AdjustmentsPanel({ run, editable }) {
       <CardHeader title="Adjustments for this run" icon={TrendingUp}
         subtitle={`Incentives ${money(totals.earnings)} · One-off deductions ${money(totals.deductions)}`}
         actions={editable && <Button size="sm" icon={Plus} onClick={() => setEditing({})}>Add</Button>} />
-      <ErrorBanner error={remove.error} className="m-4" />
       <Table
         rows={adjustments}
         empty={<EmptyState icon={TrendingUp} title="No adjustments" description="Add sales incentives, arrears or recoveries that apply to this month only." />}
         columns={[
-          { key: 'employee', label: 'Employee', render: (a) => <div><p className="font-medium text-slate-800">{a.employee?.first_name} {a.employee?.last_name}</p><p className="text-xs text-slate-400">{a.employee?.employee_code}</p></div> },
+          { key: 'employee', label: 'Employee', render: (a) => <div><p className="font-medium text-slate-800">{a.employee?.first_name} {a.employee?.last_name}</p><p className="text-xs text-slate-500">{a.employee?.employee_code}</p></div> },
           { key: 'component', label: 'Component', render: (a) => (
             <span className={cn('inline-flex items-center gap-1 text-sm', a.component?.type === 'deduction' ? 'text-rose-700' : 'text-emerald-700')}>
               {a.component?.type === 'deduction' ? <TrendingDown size={13} /> : <TrendingUp size={13} />} {a.component?.name}
@@ -55,12 +59,18 @@ export default function AdjustmentsPanel({ run, editable }) {
           ...(editable ? [{ key: 'actions', label: '', align: 'right', render: (a) => (
             <div className="flex justify-end">
               <IconButton icon={Pencil} label="Edit" tone="primary" onClick={() => setEditing(a)} />
-              <IconButton icon={Trash2} label="Remove" tone="danger" onClick={() => remove.mutate(a.id)} />
+              <IconButton icon={Trash2} label="Remove" tone="danger" onClick={() => setRemoving(a)} />
             </div>
           ) }] : []),
         ]}
       />
       {editing && <AdjustmentModal run={run} adjustment={editing.id ? editing : null} onClose={() => setEditing(null)} onSaved={invalidate} />}
+      {removing && (
+        <ConfirmDialog danger title="Remove this adjustment?"
+          message={`${removing.component?.name ?? 'Adjustment'} of ${money(removing.amount)} for ${removing.employee?.first_name ?? ''} ${removing.employee?.last_name ?? ''} will be removed from this run.`}
+          confirmLabel="Remove" isPending={remove.isPending} error={remove.error}
+          onConfirm={() => remove.mutate(removing.id)} onCancel={() => { setRemoving(null); remove.reset() }} />
+      )}
     </Card>
   )
 }
@@ -81,7 +91,7 @@ function AdjustmentModal({ run, adjustment, onClose, onSaved }) {
   })
   const { data: employees = [] } = useQuery({
     queryKey: ['employees', 'payroll-picker', run.branch_id],
-    queryFn: () => employeeApi.list({ branch_id: run.branch_id, status: 'active', per_page: 200 }).then((r) => r.data?.data ?? []),
+    queryFn: () => employeeApi.list({ branch_id: run.branch_id, status: 'active', per_page: 200, fields: 'lite' }).then((r) => r.data?.data ?? []),
     enabled: !isEdit,
   })
 
@@ -135,14 +145,14 @@ function AdjustmentModal({ run, adjustment, onClose, onSaved }) {
                 <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
                   <Search size={14} className="text-slate-400" />
                   <input className="w-full text-sm outline-none" placeholder="Search employees…" value={search} onChange={(e) => setSearch(e.target.value)} />
-                  <span className="whitespace-nowrap text-xs text-slate-400">{selected.length} selected</span>
+                  <span className="whitespace-nowrap text-xs text-slate-500">{selected.length} selected</span>
                 </div>
                 <div className="max-h-52 overflow-y-auto">
                   {visible.map((e) => (
                     <label key={e.id} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50">
                       <input type="checkbox" className="h-4 w-4 rounded border-slate-300" checked={selected.includes(e.id)}
                         onChange={() => setSelected((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [...s, e.id]))} />
-                      {e.first_name} {e.last_name} <span className="text-xs text-slate-400">{e.employee_code}</span>
+                      {e.first_name} {e.last_name} <span className="text-xs text-slate-500">{e.employee_code}</span>
                     </label>
                   ))}
                 </div>

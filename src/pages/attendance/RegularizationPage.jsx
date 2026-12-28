@@ -8,7 +8,7 @@ import { FilePen, Plus, Inbox, ArrowRight } from 'lucide-react'
 import { attendanceApi } from '@/lib/api/attendance'
 import { useAuthStore } from '@/store/authStore'
 import { useRole } from '@/hooks/useRole'
-import { timeLabel } from '@/lib/format'
+import { timeLabel, dateLabel } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, Button, Modal, Field, Input, Textarea, Tabs, Table, StatusPill, EmptyState, ErrorBanner, Avatar, Pagination } from '@/components/ui/kit'
 
@@ -20,7 +20,7 @@ const schema = z.object({
 }).refine((v) => v.requested_check_in || v.requested_check_out, { message: 'Enter a check-in or check-out time', path: ['requested_check_in'] })
 
 const STATUS_FILTERS = [{ key: '', label: 'All' }, { key: 'pending', label: 'Pending' }, { key: 'approved', label: 'Approved' }, { key: 'rejected', label: 'Rejected' }]
-const day = (v) => new Date(String(v).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const day = (v) => dateLabel(new Date(String(v).slice(0, 10) + 'T00:00:00'), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const who = (e) => `${e?.first_name ?? ''} ${e?.last_name ?? ''}`.trim()
 
 function RequestModal({ date, onClose, onDone }) {
@@ -136,7 +136,7 @@ export default function RegularizationPage() {
           {user?.employee_id && <Button icon={Plus} onClick={() => setComposeFor('')}>New request</Button>}
         </>} />
 
-      {flash && <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[14px] font-medium text-emerald-700">{flash}</div>}
+      {flash && <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-700">{flash}</div>}
 
       {seesOthers && user?.employee_id && (
         <Tabs className="mb-4" value={tab} onChange={(k) => { setTab(k); setPage(1) }}

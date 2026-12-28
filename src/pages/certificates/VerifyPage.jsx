@@ -6,6 +6,7 @@ import { Search, BadgeCheck, XCircle, ShieldCheck } from 'lucide-react'
 import { certificateApi } from '@/lib/api/certificates'
 import { Button, Input, ErrorBanner } from '@/components/ui/kit'
 import logoFull from '@/assets/brand/logo-full.png'
+import { dateLabel } from '@/lib/format'
 
 /** Public page: anyone can check a letter or certificate number is genuine. */
 export default function VerifyPage() {
@@ -53,7 +54,7 @@ export default function VerifyPage() {
           <ErrorBanner error={error} message={error ? 'Verification failed. Please try again.' : undefined} className="mt-4" />
 
           {result && !isFetching && (result.valid ? (
-            <div className="mt-6 overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-xs">
+            <div className="mt-6 overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-sm">
               <div className="flex items-center gap-3 bg-emerald-50 px-5 py-4">
                 <BadgeCheck size={28} className="text-emerald-600" />
                 <div>
@@ -61,13 +62,13 @@ export default function VerifyPage() {
                   <p className="text-xs text-emerald-700">Issued through PeopleNex HRMS</p>
                 </div>
               </div>
-              <dl className="divide-y divide-slate-100 text-[14px]">
+              <dl className="divide-y divide-slate-100 text-sm">
                 {[
                   ['Number', checked],
                   ['Type', result.type],
                   ['Issued to', result.employee_name],
                   ['Issued by', result.branch],
-                  ['Issued on', result.issued_at ? new Date(result.issued_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : null],
+                  ['Issued on', result.issued_at ? dateLabel(new Date(result.issued_at), { day: 'numeric', month: 'long', year: 'numeric' }) : null],
                 ].map(([label, value]) => (
                   <div key={label} className="flex justify-between gap-4 px-5 py-2.5">
                     <dt className="text-slate-500">{label}</dt>
@@ -85,12 +86,12 @@ export default function VerifyPage() {
               <XCircle size={22} className="mt-0.5 shrink-0 text-rose-500" />
               <div>
                 <p className="font-semibold text-rose-800">No match found</p>
-                <p className="mt-0.5 text-[14px] text-rose-700">Nothing was issued with the number <strong>{checked}</strong>. Check it and try again.</p>
+                <p className="mt-0.5 text-sm text-rose-700">Nothing was issued with the number <strong>{checked}</strong>. Check it and try again.</p>
               </div>
             </div>
           ))}
 
-          <p className="mt-8 text-center text-xs text-slate-400">This page is public — no sign-in needed.</p>
+          <p className="mt-8 text-center text-xs text-slate-500">This page is public — no sign-in needed.</p>
         </div>
       </main>
     </div>

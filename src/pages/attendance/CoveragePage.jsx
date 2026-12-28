@@ -9,7 +9,8 @@ import { useRole } from '@/hooks/useRole'
 import { dateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Spinner } from '@/components/ui/Spinner'
-import { PageHeader, Card, Button, IconButton, Modal, Field, Input, Select, Table, Tabs, Toggle, EmptyState, ErrorBanner, StatusPill } from '@/components/ui/kit'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import { PageHeader, Card, Button, IconButton, Modal, Field, Input, Select, Table, Tabs, Toggle, EmptyState, ErrorBanner, StatusPill, QueryError } from '@/components/ui/kit'
 
 const TABS = [{ key: 'today', label: 'Today' }, { key: 'forecast', label: 'Next 14 days' }, { key: 'rules', label: 'Minimum staffing' }]
 
@@ -36,11 +37,12 @@ export default function CoveragePage() {
 }
 
 function Today({ branchId, onRules }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['coverage-today', branchId],
-    queryFn: () => coverageApi.today(branchId ? { branch_id: branchId } : {}).then((r) => r.data.data),
+    queryFn: () => coverageApi.today({ branch_id: branchId ?? '' }).then((r) => r.data.data),
     refetchInterval: 60_000,
   })
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load today’s staffing" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
 
   const withRule = data.teams.filter((t) => t.rule_id)
@@ -81,7 +83,7 @@ function Today({ branchId, onRules }) {
             { key: 'present', label: 'In', align: 'right', render: (t) => <b>{t.present}</b> },
             { key: 'scheduled', label: 'Scheduled', align: 'right' },
             { key: 'on_leave', label: 'On leave', align: 'right', render: (t) => t.on_leave + t.pending_leave },
-            { key: 'not_in', label: 'Not in yet', align: 'right', render: (t) => <span className={t.not_in ? 'text-amber-700' : 'text-slate-400'}>{t.not_in}</span> },
+            { key: 'not_in', label: 'Not in yet', align: 'right', render: (t) => <span className={t.not_in ? 'text-amber-700' : 'text-slate-500'}>{t.not_in}</span> },
           ]} />
         </Card>
       )}
@@ -157,11 +159,11 @@ function Stat({ label, value, warn }) {
 function PeopleList({ title, people }) {
   return (
     <div>
-      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{title}</p>
+      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
       <ul className="space-y-0.5">
         {people.map((p) => (
           <li key={p.code} className="flex justify-between gap-2 text-slate-700">
-            <span className="truncate">{p.name} <span className="text-xs text-slate-400">{p.code}</span></span>
+            <span className="truncate">{p.name} <span className="text-xs text-slate-500">{p.code}</span></span>
             {p.leave && <span className="shrink-0 text-xs text-slate-500">{p.leave}{p.pending ? ' (pending)' : ''}</span>}
           </li>
         ))}
@@ -171,10 +173,11 @@ function PeopleList({ title, people }) {
 }
 
 function Forecast({ branchId, onRules }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: loadError, refetch: reload, isFetching: reloading } = useQuery({
     queryKey: ['coverage-forecast', branchId],
-    queryFn: () => coverageApi.forecast({ days: 14, ...(branchId ? { branch_id: branchId } : {}) }).then((r) => r.data.data),
+    queryFn: () => coverageApi.forecast({ days: 14, branch_id: branchId ?? '' }).then((r) => r.data.data),
   })
+  if (loadError && !data) return <Card><QueryError title="Couldn’t load the staffing forecast" onRetry={reload} retrying={reloading} error={loadError} /></Card>
   if (isLoading || !data) return <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
   if (data.rules.length === 0) {
     return <Card><EmptyState icon={UsersRound} title="No minimum staffing set" description="Add a minimum for a team to see the coming days."
@@ -191,7 +194,7 @@ function Forecast({ branchId, onRules }) {
             <th className="sticky left-0 bg-white px-4 py-3 text-left font-semibold">Team</th>
             {data.dates.map((d) => {
               const day = new Date(`${d}T00:00:00`)
-              return <th key={d} className="min-w-14 px-1 py-2 text-center font-medium">{day.toLocaleDateString('en-IN', { weekday: 'short' })}<br /><span className="text-slate-800">{day.getDate()}</span></th>
+              return <th key={d} className="min-w-14 px-1 py-2 text-center font-medium">{dateLabel(day, { weekday: 'short' })}<br /><span className="text-slate-800">{day.getDate()}</span></th>
             })}
           </tr>
         </thead>
@@ -206,7 +209,7 @@ function Forecast({ branchId, onRules }) {
                   <td key={d} className="p-1 text-center">
                     {x.off_day ? <span className="block rounded-md py-2 text-xs text-slate-300">off</span> : (
                       <span title={who ? `On leave: ${who}` : undefined} className={cn('block rounded-md py-2', cell[x.status])}>
-                        {x.expected}<span className="text-[11px] opacity-60">/{r.min_present}</span>
+                        {x.expected}<span className="text-2xs opacity-60">/{r.min_present}</span>
                       </span>
                     )}
                   </td>
@@ -226,6 +229,7 @@ function Rules() {
   const { can } = useRole()
   const editable = can('attendance.manage')
   const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const { data: rules = [], isLoading } = useQuery({ queryKey: ['coverage-rules'], queryFn: () => coverageApi.rules().then((r) => r.data.data) })
   const done = () => { ['coverage-rules', 'coverage-today', 'coverage-forecast'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); setEditing(null) }
   const save = useMutation({ mutationFn: ({ id, ...d }) => (id ? coverageApi.updateRule(id, d) : coverageApi.createRule(d)), onSuccess: done })
@@ -252,13 +256,17 @@ function Rules() {
             ...(editable ? [{ key: 'actions', label: '', align: 'right', render: (r) => (
               <div className="flex justify-end gap-0.5">
                 <IconButton icon={Pencil} label="Edit" tone="primary" onClick={() => setEditing(r)} />
-                <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => { if (confirm(`Delete “${r.name}”?`)) remove.mutate(r.id) }} />
+                <IconButton icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleting(r)} />
               </div>
             ) }] : []),
           ]} />
       )}
       {editing && <RuleModal initial={editing === 'new' ? null : editing} saving={save.isPending} error={save.error}
         onClose={() => { setEditing(null); save.reset() }} onSave={(d) => save.mutate({ id: editing === 'new' ? undefined : editing.id, ...d })} />}
+      {deleting && <ConfirmDialog danger title={`Delete “${deleting.name}”?`} message="Its staffing alerts stop. This can't be undone."
+        confirmLabel="Delete" isPending={remove.isPending} error={remove.error}
+        onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+        onCancel={() => { setDeleting(null); remove.reset() }} />}
     </Card>
   )
 }
@@ -272,10 +280,10 @@ function RuleModal({ initial, onSave, onClose, saving, error }) {
   })
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
   const { data: branches = [] } = useQuery({ queryKey: ['branches'], queryFn: () => branchApi.list().then((r) => r.data?.data ?? []) })
-  const { data: depts } = useQuery({ queryKey: ['departments', ''], queryFn: () => departmentApi.list({}).then((r) => r.data) })
-  const { data: desigs } = useQuery({ queryKey: ['designations', ''], queryFn: () => designationApi.list({}).then((r) => r.data) })
-  const departments = (depts?.data ?? []).filter((d) => !form.branch_id || String(d.branch_id) === form.branch_id)
-  const designations = (desigs?.data ?? []).filter((d) => (!form.branch_id || String(d.branch_id) === form.branch_id) && (!form.department_id || String(d.department_id) === form.department_id))
+  const { data: depts } = useQuery({ queryKey: ['departments', ''], queryFn: () => departmentApi.list({}).then((r) => r.data?.data ?? []) })
+  const { data: desigs } = useQuery({ queryKey: ['designations', ''], queryFn: () => designationApi.list({}).then((r) => r.data?.data ?? []) })
+  const departments = (depts ?? []).filter((d) => !form.branch_id || String(d.branch_id) === form.branch_id)
+  const designations = (desigs ?? []).filter((d) => (!form.branch_id || String(d.branch_id) === form.branch_id) && (!form.department_id || String(d.department_id) === form.department_id))
 
   function submit(e) {
     e.preventDefault()

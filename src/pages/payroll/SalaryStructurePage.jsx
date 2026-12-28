@@ -5,18 +5,14 @@ import { ArrowLeft, Plus, Trash2, IndianRupee, Wand2, History } from 'lucide-rea
 import { salaryApi } from '@/lib/api/payroll'
 import api from '@/lib/api/axios'
 import { useRole } from '@/hooks/useRole'
-import { money, dateLabel } from '@/lib/format'
+import { money, dateLabel, todayISO } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import { salaryBreakdown } from '@/lib/salary'
 import { PageHeader, Card, CardHeader, Button, IconButton, Modal, Field, Input, Select, StatCard, ErrorBanner, EmptyState } from '@/components/ui/kit'
 
-const today = new Date().toISOString().slice(0, 10)
+const today = todayISO()
 
-/** Monthly amount of a line: fixed, % of basic, or % of fixed earnings. */
-function monthlyOf(line, basic, grossBase) {
-  const c = line.component
-  if (c?.calculation_type !== 'percentage') return Number(line.amount)
-  return ((c.percentage_of === 'gross' ? grossBase : basic) * Number(line.amount)) / 100
-}
 
 export default function SalaryStructurePage() {
   const { employeeId } = useParams()
@@ -36,23 +32,15 @@ export default function SalaryStructurePage() {
     queryFn: () => salaryApi.listStructures({ employee_id: employeeId }).then((r) => r.data?.data ?? []),
   })
   const invalidate = () => qc.invalidateQueries({ queryKey: ['salary-structures', employeeId] })
-  const remove = useMutation({ mutationFn: (id) => salaryApi.deleteStructure(id), onSuccess: invalidate })
+  const [removing, setRemoving] = useState(null)
+  const remove = useMutation({
+    mutationFn: (id) => salaryApi.deleteStructure(id),
+    onSuccess: () => { setRemoving(null); invalidate() },
+  })
 
   const { current, history, summary } = useMemo(() => {
-    const isCurrent = (l) => l.effective_from.slice(0, 10) <= today && (!l.effective_to || l.effective_to.slice(0, 10) >= today)
-    const cur = lines.filter(isCurrent)
-    const upcoming = lines.filter((l) => l.effective_from.slice(0, 10) > today)
-    const past = lines.filter((l) => l.effective_to && l.effective_to.slice(0, 10) < today)
-    const earnings = cur.filter((l) => l.component?.type === 'earning')
-    const basicLine = earnings.find((l) => l.component?.is_basic && l.component?.calculation_type === 'fixed')
-      ?? earnings.find((l) => l.component?.calculation_type === 'fixed')
-    const basic = basicLine ? Number(basicLine.amount) : 0
-    const grossBase = earnings.filter((l) => !(l.component?.calculation_type === 'percentage' && l.component?.percentage_of === 'gross'))
-      .reduce((s, l) => s + monthlyOf(l, basic, 0), 0)
-    const withMonthly = cur.map((l) => ({ ...l, monthly: monthlyOf(l, basic, grossBase) }))
-    const gross = withMonthly.filter((l) => l.component?.type === 'earning').reduce((s, l) => s + l.monthly, 0)
-    const deductions = withMonthly.filter((l) => l.component?.type === 'deduction').reduce((s, l) => s + l.monthly, 0)
-    return { current: [...withMonthly, ...upcoming.map((l) => ({ ...l, upcoming: true, monthly: null }))], history: past, summary: { gross, deductions, basic } }
+    const { current: cur, upcoming, past, summary: totals } = salaryBreakdown(lines, today)
+    return { current: [...cur, ...upcoming.map((l) => ({ ...l, upcoming: true, monthly: null }))], history: past, summary: totals }
   }, [lines])
 
   return (
@@ -85,8 +73,8 @@ export default function SalaryStructurePage() {
                     <div key={l.id} className="flex items-center gap-3 px-5 py-3">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-slate-900">{l.component?.name}
-                          {l.upcoming && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">from {dateLabel(l.effective_from)}</span>}</p>
-                        <p className="text-xs text-slate-400">
+                          {l.upcoming && <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-2xs font-semibold text-amber-700">from {dateLabel(l.effective_from)}</span>}</p>
+                        <p className="text-xs text-slate-500">
                           {l.component?.calculation_type === 'percentage' ? `${Number(l.amount)}% of ${l.component?.percentage_of === 'gross' ? 'gross' : 'basic'}` : 'Fixed'}
                           {' · since '}{dateLabel(l.effective_from)}{l.effective_to ? ` until ${dateLabel(l.effective_to)}` : ''}
                         </p>
@@ -94,7 +82,7 @@ export default function SalaryStructurePage() {
                       <span className={type === 'earning' ? 'text-sm font-semibold text-emerald-700' : 'text-sm font-semibold text-rose-700'}>
                         {l.monthly !== null ? money(l.monthly) : (l.component?.calculation_type === 'percentage' ? `${Number(l.amount)}%` : money(l.amount))}
                       </span>
-                      {editable && <IconButton icon={Trash2} label="Remove" tone="danger" onClick={() => remove.mutate(l.id)} />}
+                      {editable && <IconButton icon={Trash2} label="Remove" tone="danger" onClick={() => setRemoving(l)} />}
                     </div>
                   ))}
                 </div>
@@ -124,6 +112,12 @@ export default function SalaryStructurePage() {
       )}
 
       {adding && employee && <AddLineModal employee={employee} onClose={() => setAdding(false)} onSaved={invalidate} />}
+      {removing && (
+        <ConfirmDialog danger title={`Remove ${removing.component?.name ?? 'this component'}?`}
+          message="This line comes off the salary structure and won't be paid from the next payroll run. Use “Add” to set it up again."
+          confirmLabel="Remove" isPending={remove.isPending} error={remove.error}
+          onConfirm={() => remove.mutate(removing.id)} onCancel={() => { setRemoving(null); remove.reset() }} />
+      )}
       {restructuring && employee && <FromGrossModal employee={employee} currentGross={summary.gross} onClose={() => setRestructuring(false)} onSaved={invalidate} />}
     </div>
   )
@@ -193,7 +187,7 @@ function FromGrossModal({ employee, currentGross, onClose, onSaved }) {
         </div>
         <div className="grid grid-cols-4 gap-2 rounded-xl bg-slate-50 p-3 text-center text-sm">
           {[['Basic', basic], ['HRA', hra], ['Conveyance', conveyance], ['Special', special]].map(([label, v]) => (
-            <div key={label}><p className="text-[11px] font-semibold uppercase text-slate-400">{label}</p><p className={v < 0 ? 'font-semibold text-rose-600' : 'font-semibold text-slate-800'}>{money(v)}</p></div>
+            <div key={label}><p className="text-2xs font-semibold uppercase text-slate-500">{label}</p><p className={v < 0 ? 'font-semibold text-rose-600' : 'font-semibold text-slate-800'}>{money(v)}</p></div>
           ))}
         </div>
       </div>

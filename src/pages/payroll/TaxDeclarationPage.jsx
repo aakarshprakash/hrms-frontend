@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Landmark, Send, Save, CheckCircle2, AlertTriangle, Sparkles, FileDown } from 'lucide-react'
+import { Landmark, Send, Save, CheckCircle2, AlertTriangle, FileDown } from 'lucide-react'
 import { taxApi, saveBlob } from '@/lib/api/payroll'
 import { complianceApi } from '@/lib/api/compliance'
 import { apiError } from '@/lib/api/axios'
@@ -32,7 +32,7 @@ function Form16Button({ financialYear }) {
   })
   return (
     <div className="flex items-center gap-1.5">
-      <Select className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-[14px]" value={fy} onChange={(e) => setFy(e.target.value)}>
+      <Select className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm shadow-sm" value={fy} onChange={(e) => setFy(e.target.value)}>
         {years.map((y) => <option key={y} value={y}>FY {y}</option>)}
       </Select>
       <Button variant="secondary" icon={FileDown} loading={get.isPending} onClick={() => get.mutate()}>Form 16</Button>
@@ -48,16 +48,19 @@ function Declaration({ data, onSaved }) {
   const [metro, setMetro] = useState(Boolean(d?.items?.[0]?.metro))
   const [amounts, setAmounts] = useState(() => Object.fromEntries((d?.items ?? []).map((i) => [i.section, { amount: String(i.declared), note: i.note ?? '', senior: i.senior }])))
   const [live, setLive] = useState(null)
+  const [previewError, setPreviewError] = useState(null)
   const items = Object.entries(amounts).filter(([, v]) => Number(v.amount) > 0).map(([section, v]) => ({ section, amount: Number(v.amount), note: v.note || undefined, senior: v.senior || undefined }))
 
   // Re-evaluate caps and the regime comparison as amounts change.
   const itemsKey = JSON.stringify(items)
   useEffect(() => {
     const t = setTimeout(() => {
-      taxApi.preview({ regime: 'old', metro, items }).then((r) => setLive(r.data.data)).catch(() => {})
+      taxApi.preview({ regime, metro, items: JSON.parse(itemsKey) })
+        .then((r) => { setLive(r.data.data); setPreviewError(null) })
+        .catch((err) => setPreviewError(apiError(err, 'Couldn’t update the tax estimate. The figures shown may be out of date.')))
     }, 350)
     return () => clearTimeout(t)
-  }, [itemsKey, metro]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [itemsKey, metro, regime])
 
   const save = useMutation({ mutationFn: (submit) => taxApi.save({ regime, metro, items, submit }).then((r) => r.data), onSuccess: onSaved })
   const comparison = live?.comparison ?? data.comparison
@@ -87,24 +90,25 @@ function Declaration({ data, onSaved }) {
           const better = comparison.better === r
           return (
             <button key={r} type="button" disabled={locked} onClick={() => setRegime(r)}
-              className={cn('relative rounded-2xl border bg-white p-5 text-left transition-all disabled:cursor-default',
-                regime === r ? 'border-blue-500 shadow-md ring-2 ring-blue-500/20' : 'border-slate-200 hover:border-slate-300')}>
-              {better && <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[12px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20"><Sparkles size={11} /> Lower tax</span>}
+              className={cn('relative rounded-xl border bg-white p-5 text-left transition-all disabled:cursor-default',
+                regime === r ? 'border-primary ring-2 ring-primary/20' : 'border-slate-200 hover:border-slate-300')}>
+              {better && <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20"><CheckCircle2 size={11} /> Lower tax</span>}
               <p className="text-lg font-semibold text-slate-900">{r === 'new' ? 'New regime' : 'Old regime'}</p>
               <p className="text-xs text-slate-500">{r === 'new' ? 'Lower slab rates; only the standard deduction' : 'Higher slab rates; claim 80C, 80D, HRA, home-loan interest…'}</p>
-              <p className="mt-4 text-2xl font-semibold tabular-nums text-slate-900">{money(c.annual_tax)}<span className="text-sm font-medium text-slate-400"> tax / year</span></p>
+              <p className="mt-4 text-2xl font-semibold tabular-nums text-slate-900">{money(c.annual_tax)}<span className="text-sm font-medium text-slate-500"> tax / year</span></p>
               <p className="text-xs text-slate-500">on {money(c.taxable_income)} taxable · standard deduction {money(c.standard_deduction)}{r === 'old' ? ` · deductions ${money(c.deductions)}` : ''}</p>
             </button>
           )
         })}
       </div>
       <p className="-mt-3 text-xs text-slate-500">Estimate on projected salary of {money(comparison.projected_gross)} for the year (current salary × 12). {comparison.saving > 0 && <>The {comparison.better} regime saves about <b>{money(comparison.saving)}</b>.</>}</p>
+      {previewError && <ErrorBanner message={previewError} />}
 
       {/* Sections */}
       <Card padded={false} className={cn(regime === 'new' && 'opacity-60')}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
           <div>
-            <p className="text-[16px] font-semibold text-slate-900">Investments & deductions</p>
+            <p className="text-base font-semibold text-slate-900">Investments & deductions</p>
             <p className="text-xs text-slate-500">{regime === 'new' ? 'Not used under the new regime — fill them in to compare.' : 'Annual amounts. Caps are applied for you.'}</p>
           </div>
           <Toggle checked={metro} onChange={setMetro} disabled={locked} label="I live in a metro city" description="Delhi, Mumbai, Kolkata or Chennai (50% HRA limit)" />
@@ -115,7 +119,7 @@ function Declaration({ data, onSaved }) {
             return (
               <div key={s.key} className="grid items-center gap-3 px-5 py-3 md:grid-cols-[minmax(0,1fr)_160px_140px]">
                 <div className="min-w-0">
-                  <p className="text-[14px] font-medium text-slate-800">{s.label}</p>
+                  <p className="text-sm font-medium text-slate-800">{s.label}</p>
                   <p className="text-xs text-slate-500">{s.hint}{s.cap ? ` · up to ${money(s.cap)}` : ''}{s.senior_cap ? ` (${money(s.senior_cap)} senior citizen)` : ''}</p>
                   {s.senior_cap && (
                     <label className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-600">
