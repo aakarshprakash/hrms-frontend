@@ -321,7 +321,7 @@ function UserModal({ mode, user, roleOptions, branches, canPickAnyBranch, onClos
           <Field label="Email" required><Input required type="email" value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
           <Field label="Mobile" hint="Used for SMS / WhatsApp alerts"><Input value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
           <Field label={isEdit ? 'Set a new password' : 'Temporary password'} htmlFor="user-password" required={!isEdit}
-            hint={isEdit ? 'Leave blank to keep. For a quick reset use the key button on the list.' : 'They will be asked to change it at first sign-in.'}>
+            hint={isEdit ? 'Leave blank to keep. For a quick reset use the key button on the list.' : 'We email it to them. They will be asked to change it at first sign-in.'}>
             <div className="relative">
               <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <Input id="user-password" required={!isEdit} type="password" minLength={8} className="pl-9" value={form.password}

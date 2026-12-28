@@ -245,8 +245,8 @@ export default function AddEmployeeWizard() {
             )}>
               <Mail size={14} className="shrink-0" />
               {credentials.email_sent
-                ? `Emailed to ${credentials.email}.`
-                : 'Could not send automatically — please share these credentials securely.'}
+                ? `Emailing ${credentials.email} now. If it doesn’t arrive in a few minutes, share the password yourself.`
+                : 'No email was sent. Please share these credentials securely.'}
             </div>
           </div>
         )}
