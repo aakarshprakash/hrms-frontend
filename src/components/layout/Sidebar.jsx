@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronsLeft, ChevronsRight, ChevronDown, LifeBuoy, Settings, Lock, ArrowLeft, CircleHelp } from 'lucide-react'
@@ -37,12 +37,12 @@ const itemIdle = 'text-blue-50/90 hover:bg-white/[0.07] hover:text-white'
 const itemActive = 'bg-primary text-white shadow-lg shadow-blue-950/40'
 const iconIdle = 'text-blue-100/80 group-hover:text-white'
 
-/** Collapsed sidebar: a group's pages open in a panel beside the icon. */
 /** Outside the plan: a small lock after the label (the page itself explains the upgrade). */
 function LockMark({ className }) {
   return <Lock size={12} aria-label="Not in your plan" className={cn('ml-auto shrink-0 opacity-70', className)} />
 }
 
+/** Collapsed sidebar: a group's pages open in a panel beside the icon. */
 function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave, locked }) {
   if (!anchor) return null
   const top = Math.min(anchor.top, window.innerHeight - 48 - children.length * 34)
@@ -62,12 +62,18 @@ function Flyout({ anchor, item, children, onNavigate, onEnter, onLeave, locked }
   )
 }
 
-function NavGroup({ item, open, allowed, locked, onNavigate }) {
+function NavGroup({ item, open, expanded, onToggle, allowed, locked, onNavigate }) {
   const location = useLocation()
   const isActive = matchesPrefix(location.pathname, item.prefix) && !isSettingsPath(location.pathname)
-  const [expanded, setExpanded] = useState(isActive)
   const [anchor, setAnchor] = useState(null)
   const hideTimer = useRef(null)
+  const groupRef = useRef(null)
+  // On short screens, bring a just-opened group into view once it has unfolded (200ms).
+  useEffect(() => {
+    if (!open || !expanded) return
+    const timer = setTimeout(() => groupRef.current?.scrollIntoView({ block: 'nearest' }), 210)
+    return () => clearTimeout(timer)
+  }, [open, expanded])
   const Icon = item.icon
   const children = item.children.filter(allowed)
   if (children.length === 0) return null
@@ -77,33 +83,35 @@ function NavGroup({ item, open, allowed, locked, onNavigate }) {
   const hide = () => { hideTimer.current = setTimeout(() => setAnchor(null), 120) }
 
   return (
-    <div>
+    <div ref={groupRef}>
       <button
-        onClick={(e) => (open ? setExpanded((x) => !x) : show(e))}
+        onClick={(e) => (open ? onToggle() : show(e))}
         onMouseEnter={show} onMouseLeave={hide}
         aria-expanded={open ? expanded : !!anchor}
-        className={cn(itemBase, 'w-full', isActive ? 'text-white hover:bg-white/[0.06]' : itemIdle, !open && 'justify-center px-0', !open && isActive && itemActive)}>
+        className={cn(itemBase, 'w-full', isActive ? 'font-semibold text-white hover:bg-white/[0.07]' : itemIdle, !open && 'justify-center px-0', !open && isActive && itemActive)}>
         <Icon size={18} className={cn('shrink-0', isActive ? (open ? 'text-blue-400' : 'text-white') : iconIdle)} />
         {open && (
           <>
             <span className="flex-1 truncate text-left">{item.label}</span>
-            <ChevronDown size={15} className={cn('text-slate-500 transition-transform duration-200', !expanded && '-rotate-90')} />
+            <ChevronDown size={15} className={cn('shrink-0 text-blue-200/60 transition-transform duration-200 group-hover:text-white motion-reduce:transition-none', !expanded && '-rotate-90')} />
           </>
         )}
       </button>
       {open && (
-        <div className={cn('grid transition-[grid-template-rows] duration-200 ease-out', expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+        // inert: a closed group's links can't be reached with the Tab key.
+        <div inert={!expanded} className={cn('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none',
+          expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
           <div className="overflow-hidden">
-            {/* A group's pages sit in a soft tinted panel; the current one is filled, with a bar at the panel's edge. */}
-            <div className="ml-9 mt-1 space-y-px rounded-xl bg-white/[0.06] p-1">
+            {/* Pages hang off a thin line under the group's icon; the current one lights up its part of the line. */}
+            <div className="ml-5 space-y-0.5 border-l border-white/15 py-1 pl-3">
               {children.map((child) => (
                 <NavLink key={child.to + child.label} to={child.to} end onClick={onNavigate}
                   className={({ isActive: a }) => cn(
-                    'relative flex h-8 items-center rounded-lg px-3 text-sm transition-colors',
-                    a ? 'bg-blue-600/70 font-medium text-white before:absolute before:-left-1 before:top-1 before:bottom-1 before:w-[3px] before:rounded-full before:bg-blue-400'
-                      : 'text-blue-100/75 hover:bg-white/[0.06] hover:text-white'
+                    'relative flex h-9 items-center rounded-lg px-3 text-sm transition-colors',
+                    a ? 'bg-white/[0.12] font-semibold text-white before:absolute before:inset-y-1.5 before:-left-[14px] before:w-[3px] before:rounded-full before:bg-blue-400'
+                      : 'text-blue-100/80 hover:bg-white/[0.07] hover:text-white'
                   )}>
-                  {child.label}
+                  <span className="truncate">{child.label}</span>
                   {locked(child) && <LockMark />}
                 </NavLink>
               ))}
@@ -149,6 +157,17 @@ export default function Sidebar({ open, onToggle }) {
   const sections = inSettings && settingsGroups.length
     ? settingsGroups
     : isPlatformAdmin && !inSupportMode ? [PLATFORM_SECTION] : [...(isPlatformAdmin ? [PLATFORM_SECTION] : []), ...SECTIONS]
+
+  // One group open at a time keeps the menu short; moving to a page opens its group.
+  const currentGroup = sections.flatMap((s) => s.items)
+    .find((i) => i.group && allowed(i) && matchesPrefix(pathname, i.prefix) && !isSettingsPath(pathname))?.label ?? null
+  const [openGroup, setOpenGroup] = useState(currentGroup)
+  const [lastGroup, setLastGroup] = useState(currentGroup)
+  if (currentGroup !== lastGroup) {
+    setLastGroup(currentGroup)
+    if (currentGroup) setOpenGroup(currentGroup)
+  }
+
   const roleLabel = user?.is_platform_admin ? 'Platform admin' : user?.is_tenant_admin ? 'Company Owner' : (user?.role_label ?? user?.roles?.[0]?.replace(/_/g, ' '))
 
   return (
@@ -168,7 +187,7 @@ export default function Sidebar({ open, onToggle }) {
                 <img src={icon} alt="" className="h-9 w-9 object-contain" />
                 <div className="leading-none">
                   <p className="text-xl font-bold tracking-tight text-white">People<span className="text-blue-400">Nex</span></p>
-                  <p className="mt-1 text-2xs text-blue-100/70">HRMS · Workforce Management</p>
+                  <p className="mt-1 whitespace-nowrap text-2xs text-blue-100/70">Workforce Management</p>
                 </div>
               </div>
             )
@@ -220,7 +239,8 @@ export default function Sidebar({ open, onToggle }) {
                 {section.label && !open && i > 0 && <div className="mx-auto mb-3 h-px w-7 bg-white/10" />}
                 <div className="space-y-0.5">
                   {items.map((item) => {
-                    if (item.group) return <NavGroup key={item.label} item={item} open={open} allowed={allowed} locked={locked} onNavigate={closeOnMobile} />
+                    if (item.group) return <NavGroup key={item.label} item={item} open={open} allowed={allowed} locked={locked} onNavigate={closeOnMobile}
+                      expanded={openGroup === item.label} onToggle={() => setOpenGroup((g) => (g === item.label ? null : item.label))} />
                     const Icon = item.icon
                     return (
                       <NavLink key={item.to + item.label} to={item.to} end={item.exact !== false} onClick={closeOnMobile}
@@ -245,7 +265,7 @@ export default function Sidebar({ open, onToggle }) {
         </nav>
 
         {!inSettings && !(isPlatformAdmin && !inSupportMode) && (
-          <div className={cn('shrink-0 space-y-0.5 border-t border-white/10 py-2', open ? 'px-3' : 'px-2.5')}>
+          <div className={cn('shrink-0 border-t border-white/10 py-2', open ? 'flex gap-1 px-3 *:flex-1' : 'space-y-0.5 px-2.5')}>
             <NavLink to="/help" onClick={closeOnMobile} aria-label={!open ? 'Help' : undefined}
               className={({ isActive }) => cn(itemBase, isActive ? itemActive : itemIdle, !open && 'justify-center px-0')}>
               {({ isActive }) => (
