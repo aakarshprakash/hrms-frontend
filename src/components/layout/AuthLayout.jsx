@@ -7,12 +7,12 @@ import AuthShowcase from './AuthShowcase'
  */
 export default function AuthLayout({ title, subtitle, children, footer }) {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-canvas">
+    <div className="relative min-h-dvh overflow-hidden bg-canvas">
       <aside className="absolute inset-y-0 left-0 hidden w-[54%] overflow-hidden bg-brand-navy [clip-path:polygon(0_0,96%_0,85%_100%,0_100%)] lg:block">
         <AuthShowcase />
       </aside>
 
-      <main className="relative flex min-h-screen items-center justify-center px-4 py-5 sm:px-6 lg:ml-[48%]">
+      <main className="relative flex min-h-dvh items-center justify-center px-4 py-5 sm:px-6 lg:ml-[48%]">
         <div className="w-full max-w-[520px] rounded-xl border border-border bg-white p-7 shadow-sm sm:p-9">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm"><img src={logoIcon} alt="" className="h-7 w-7" /></span>

@@ -33,7 +33,7 @@ export default function KioskPage() {
   }, [token, forget])
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-900 text-white">
+    <div className="flex min-h-dvh flex-col bg-slate-900 text-white">
       {!token ? (
         <Pair notice={error} onPaired={(t, i) => { write(t); setToken(t); setInfo(i); setError(null) }} />
       ) : !info ? (

@@ -115,11 +115,11 @@ export default function SignupPage() {
     },
   })
 
-  if (isLoading) return <div className="flex min-h-screen items-center justify-center"><Spinner className="h-8 w-8" /></div>
+  if (isLoading) return <div className="flex min-h-dvh items-center justify-center"><Spinner className="h-8 w-8" /></div>
 
   if (!config?.signup) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-6">
         <div className="max-w-sm text-center">
           <img src={logoFull} alt="PeopleNex HRMS" className="mx-auto mb-6 h-10 w-auto" />
           <h2 className="text-xl font-semibold text-slate-900">Sign-ups are by invitation</h2>
@@ -140,7 +140,7 @@ export default function SignupPage() {
   ][step]
 
   return (
-    <div className="flex min-h-screen bg-white">
+    <div className="flex min-h-dvh bg-white">
       <StepRail step={step} trialDays={config.trial_days} onJump={(i) => i < step && setStep(i)} />
 
       <main className="flex flex-1 flex-col bg-slate-50/60">
