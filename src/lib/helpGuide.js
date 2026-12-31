@@ -76,7 +76,7 @@ export const PAGE_GUIDES = {
     summary: 'Set or revise the monthly salary of many people on one page.',
     steps: [
       'Choose the date the salaries start from.',
-      'Type each person’s new monthly salary; it is split into Basic, HRA, conveyance and special allowance for you.',
+      'Type each person’s new monthly salary, or download the Excel template, fill it in and upload it. It is split into Basic, HRA, conveyance and special allowance for you.',
       'Save. Anyone you leave blank keeps their current salary.',
     ],
   },

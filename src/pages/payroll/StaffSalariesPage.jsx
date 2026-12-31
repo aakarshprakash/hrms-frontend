@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { IndianRupee, Save, Users } from 'lucide-react'
-import { salaryApi } from '@/lib/api/payroll'
+import { Download, IndianRupee, Save, Upload, Users } from 'lucide-react'
+import { salaryApi, saveBlob } from '@/lib/api/payroll'
 import { useAuthStore } from '@/store/authStore'
 import { dateLabel, money, todayISO } from '@/lib/format'
 import { salaryBreakdown, splitGross } from '@/lib/salary'
@@ -12,6 +12,7 @@ import { PageHeader, Card, CardHeader, Button, Field, Input, Select, EmptyState,
 
 const SPLIT_CODES = ['BASIC', 'HRA', 'CONV', 'SPL']
 const MIN_GROSS = 1000
+const MAX_GROSS = 10000000
 const BATCH = 50 // people per request, so a large branch stays inside the server's time limit
 
 /** Everyone's monthly salary on one page: type the new amounts, save once. */
@@ -28,20 +29,64 @@ export default function StaffSalariesPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={IndianRupee} title="Staff Salaries" subtitle="Type the new monthly salary for as many people as you like, then save once."
+      <PageHeader icon={IndianRupee} title="Staff Salaries" subtitle="Type the new monthly salaries, or upload them from Excel, then save once."
         actions={branches.length > 1 && (
           <Select className="w-auto" aria-label="Branch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
         )} />
-      {data ? <SalaryGrid key={branchId} staff={data} />
+      {data ? <SalaryGrid key={branchId} staff={data} branchId={branchId} />
         : error ? <QueryError title="Couldn’t load salaries" onRetry={refetch} retrying={isFetching} error={error} />
           : <div className="flex justify-center py-16"><Spinner className="h-8 w-8" /></div>}
     </div>
   )
 }
 
-function SalaryGrid({ staff }) {
+/** Excel template out, filled-in sheet back. The upload only fills the boxes below; nothing is paid until Save. */
+function SalaryFile({ branchId, onRead }) {
+  const input = useRef(null)
+  const template = useMutation({
+    mutationFn: () => salaryApi.staffTemplate({ branch_id: branchId }),
+    onSuccess: (r) => saveBlob(r.data, 'salaries-template.xlsx'),
+  })
+  const upload = useMutation({
+    mutationFn: (file) => {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('branch_id', branchId)
+      return salaryApi.readStaffFile(fd).then((r) => r.data.data)
+    },
+    onSuccess: (result) => onRead(result.rows),
+  })
+  const result = upload.data
+
+  return (
+    <div className="space-y-3 border-b border-slate-100 px-5 py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm text-slate-600">Have the salaries in Excel? Fill in the template and upload it, then check the amounts below and save.</p>
+        <Button variant="secondary" size="sm" icon={Download} loading={template.isPending} onClick={() => template.mutate()}>Download template</Button>
+        <Button variant="secondary" size="sm" icon={Upload} loading={upload.isPending} onClick={() => input.current.click()}>Upload Excel</Button>
+        <input ref={input} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="Salary file"
+          onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; if (file) upload.mutate(file) }} />
+      </div>
+      <ErrorBanner error={template.error} message={template.error ? 'The template could not be downloaded. Please try again.' : undefined} />
+      <ErrorBanner error={upload.error} />
+      {result && (
+        <div role="status" className="text-sm text-slate-700">
+          <p><span className="font-semibold text-slate-900">{result.rows.length} {result.rows.length === 1 ? 'salary' : 'salaries'} filled in from the file.</span>{result.rows.length > 0 && ' Not saved yet: check them below, then save.'}</p>
+          {result.skipped > 0 && (
+            <>
+              <p className="mt-1 text-rose-700">{result.skipped} {result.skipped === 1 ? 'row' : 'rows'} could not be used:</p>
+              <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-slate-50 p-3 text-xs">{result.errors.map((e) => <li key={e.row}><span className="font-medium">Row {e.row}:</span> {e.message}</li>)}</ul>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SalaryGrid({ staff, branchId }) {
   const qc = useQueryClient()
   const [split, setSplit] = useState({ effective_from: `${todayISO().slice(0, 8)}01`, basic_percent: 50, hra_percent: 40, conveyance: 1600 })
   const [typed, setTyped] = useState({})     // employee id => new monthly salary
@@ -65,9 +110,9 @@ function SalaryGrid({ staff }) {
 
   const missing = rows.filter((r) => r.missing).length
   const term = search.trim().toLowerCase()
-  const shown = rows.filter((r) => (show === 'all' || r.missing) && `${r.name} ${r.employee_code} ${r.department ?? ''}`.toLowerCase().includes(term))
+  const shown = rows.filter((r) => (show === 'all' || (show === 'typed' ? r.id in typed : r.missing)) && `${r.name} ${r.employee_code} ${r.department ?? ''}`.toLowerCase().includes(term))
 
-  const problem = (gross) => (gross < MIN_GROSS ? `At least ${money(MIN_GROSS)}` : splitGross(gross, split).special < 0 ? 'Basic and HRA are more than the salary' : null)
+  const problem = (gross) => (gross < MIN_GROSS ? `At least ${money(MIN_GROSS)}` : gross > MAX_GROSS ? `At most ${money(MAX_GROSS)}` : splitGross(gross, split).special < 0 ? 'Basic and HRA are more than the salary' : null)
   const filled = rows.filter((r) => typed[r.id])
   // A blank box would show one split here and get the server's default there.
   const incomplete = Object.values(split).some((v) => v === '')
@@ -92,12 +137,19 @@ function SalaryGrid({ staff }) {
     },
     onSettled: () => {
       setConfirming(false)
+      setShow('all')
       qc.invalidateQueries({ queryKey: ['staff-salaries'] })
       qc.invalidateQueries({ queryKey: ['salary-structures'] })
     },
   })
 
   if (!staff.length) return <Card><EmptyState icon={Users} title="No active staff in this branch" /></Card>
+
+  const fillFrom = (lines) => {
+    setTyped((t) => ({ ...t, ...Object.fromEntries(lines.map((l) => [l.employee_id, String(l.monthly_gross)])) }))
+    setFailed({})
+    if (lines.length) { setSearch(''); setShow('typed') }
+  }
 
   const option = (key, label, props) => (
     <Field label={label} required={key === 'effective_from'} htmlFor={`split-${key}`}>
@@ -107,6 +159,7 @@ function SalaryGrid({ staff }) {
 
   return (
     <Card padded={false}>
+      <SalaryFile branchId={branchId} onRead={fillFrom} />
       <div className="grid gap-4 border-b border-slate-100 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4">
         {option('effective_from', 'New salaries start from', { type: 'date' })}
         {option('basic_percent', 'Basic (% of salary)', { type: 'number', min: 10, max: 100 })}
@@ -120,6 +173,7 @@ function SalaryGrid({ staff }) {
             <Select className="w-auto" aria-label="Show" value={show} onChange={(e) => setShow(e.target.value)}>
               <option value="all">Everyone</option>
               <option value="missing">No salary yet</option>
+              <option value="typed">With a new salary</option>
             </Select>
           </div>
         )} />

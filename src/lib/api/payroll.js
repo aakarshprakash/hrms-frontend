@@ -14,6 +14,9 @@ export const salaryApi = {
   /** A branch's staff with their pay lines, and setting many monthly salaries at once (100 lines at most). */
   listStaff: (params) => api.get('/staff-salaries', { params }),
   saveStaff: (data) => api.post('/staff-salaries', data),
+  staffTemplate: (params) => api.get('/staff-salaries/template', { params, responseType: 'blob' }),
+  /** Reads a filled-in sheet; saves nothing. */
+  readStaffFile: (formData) => api.post('/staff-salaries/read-file', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
 
   listStatutory: (params) => api.get('/statutory-rules', { params }),
   statutoryDefaults: (params) => api.get('/statutory-rules/defaults', { params }),
