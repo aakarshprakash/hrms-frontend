@@ -75,4 +75,5 @@ export const FEATURE_LABELS = {
   audit_log: 'Audit trail',
   multi_branch: 'Multiple branches & legal entities',
   insights: 'AI insights',
+  enquiries: 'Customer enquiries',
 }

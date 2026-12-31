@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Clock, CalendarDays, IndianRupee, Award, Building, Building2, ShieldCheck,
   Globe2, Inbox, Layers, Wallet, CalendarClock, Megaphone, Settings2, BarChart3, LayoutGrid, Landmark,
   LayoutTemplate, Network, Briefcase, MapPin, Crosshair, Tablet, Fingerprint, GitBranch, KeyRound, History,
-  BellRing, Mail, LifeBuoy, Sparkles, CreditCard,
+  BellRing, Mail, LifeBuoy, Sparkles, CreditCard, PhoneIncoming,
 } from 'lucide-react'
 
 /*
@@ -13,7 +13,8 @@ import {
  *
  * A module outside the plan is hidden, except from people who manage the
  * subscription: they see it with a lock, and opening it shows what upgrading
- * adds (RequireFeature).
+ * adds (RequireFeature). An `optIn` module is never shown locked: the
+ * organisation switches it on in Settings > Organisation profile.
  */
 export const SECTIONS = [
   {
@@ -23,6 +24,7 @@ export const SECTIONS = [
       { to: '/dashboard/owner', icon: Layers, label: 'Owner Dashboard', perms: ['dashboard.owner'] },
       { to: '/approvals', icon: Inbox, label: 'Approvals', perms: ['leaves.approve', 'exits.approve'], badge: 'approvals' },
       { to: '/announcements', icon: Megaphone, label: 'Announcements' },
+      { to: '/enquiries', icon: PhoneIncoming, label: 'Enquiries', feature: 'enquiries', optIn: true },
       { to: '/helpdesk', icon: LifeBuoy, label: 'Helpdesk', exact: false, feature: 'helpdesk' },
       { to: '/insights', icon: Sparkles, label: 'AI Insights', perms: ['insights.view'], feature: 'insights' },
     ],
@@ -195,7 +197,7 @@ export const PLATFORM_SECTION = {
  * `showLocked`, an item outside the plan still counts (see isLocked).
  */
 export function isAllowed(item, { can, hasFeature, showLocked = false }) {
-  if (item.feature && !hasFeature(item.feature) && !showLocked) return false
+  if (item.feature && !hasFeature(item.feature) && (!showLocked || item.optIn)) return false
   if (item.notPerms && can(...item.notPerms)) return false   // e.g. "My Payslips" only for non-payroll users
   if (item.perms && !can(...item.perms)) return false
   return true

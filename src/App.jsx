@@ -42,6 +42,7 @@ const PayrollDashboardPage = lazyPage(() => import('@/pages/payroll/PayrollDashb
 const PayrollSettingsPage = lazyPage(() => import('@/pages/payroll/PayrollSettingsPage'))
 const CompliancePage = lazyPage(() => import('@/pages/payroll/CompliancePage'))
 const LoansPage = lazyPage(() => import('@/pages/payroll/LoansPage'))
+const EnquiriesPage = lazyPage(() => import('@/pages/enquiries/EnquiriesPage'))
 const HelpdeskPage = lazyPage(() => import('@/pages/care/HelpdeskPage'))
 const TicketPage = lazyPage(() => import('@/pages/care/TicketPage'))
 const AnnouncementsPage = lazyPage(() => import('@/pages/care/AnnouncementsPage'))
@@ -166,6 +167,7 @@ export default function App() {
               <Route path="/leaves/balances" element={<RequirePermission perms={['leaves.view', 'leaves.approve', 'leaves.manage']}><LeaveBalancesPage /></RequirePermission>} />
               <Route path="/approvals" element={<RequirePermission perms={['leaves.approve', 'exits.approve']}><ApprovalsPage /></RequirePermission>} />
 
+              <Route path="/enquiries" element={<RequireFeature feature="enquiries" optIn><EnquiriesPage /></RequireFeature>} />
               {/* Employee care */}
               <Route path="/helpdesk" element={<RequireFeature feature="helpdesk"><HelpdeskPage /></RequireFeature>} />
               <Route path="/helpdesk/:id" element={<RequireFeature feature="helpdesk"><TicketPage /></RequireFeature>} />

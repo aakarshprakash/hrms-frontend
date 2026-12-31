@@ -1,12 +1,17 @@
+import { PowerOff } from 'lucide-react'
 import { useRole } from '@/hooks/useRole'
-import { UpgradeNotice } from '@/components/ui/kit'
+import { EmptyState, UpgradeNotice } from '@/components/ui/kit'
 import { FEATURE_LABELS } from '@/lib/api/billing'
 
 /** A module the organisation's plan must include; otherwise an upgrade prompt. */
-export default function RequireFeature({ feature, children }) {
+export default function RequireFeature({ feature, optIn = false, children }) {
   const { hasFeature, isPlatformAdmin, inSupportMode } = useRole()
 
   if ((isPlatformAdmin && !inSupportMode) || hasFeature(feature)) return children
+
+  if (optIn) {
+    return <EmptyState icon={PowerOff} title={`${FEATURE_LABELS[feature]} is switched off`} description="Someone who manages settings can switch it on under Settings › Organisation profile." />
+  }
 
   return (
     <div className="py-10">
