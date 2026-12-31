@@ -7,6 +7,7 @@ import { useRole } from '@/hooks/useRole'
 import { Spinner } from '@/components/ui/Spinner'
 import { PageHeader, Card, CardHeader, Button, Field, Input, Select, ErrorBanner, QueryError } from '@/components/ui/kit'
 import EmployeeCodeSettings from './EmployeeCodeSettings'
+import EnquiriesModuleCard from '@/components/settings/EnquiriesModuleCard'
 
 const INDUSTRIES = [
   ['automotive', 'Automotive (showrooms & service)'],
@@ -44,6 +45,7 @@ export default function OrganisationSettingsPage() {
     <>
       <OrganisationForm key={company.id} company={company} />
       <EmployeeCodeSettingsForRole />
+      <EnquiriesModuleCard />
     </>
   )
 }

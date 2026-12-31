@@ -14,6 +14,10 @@ export const PAGE_GUIDES = {
     steps: ['Open a request to see its details.', 'Approve, or send it back with a comment so the employee knows why.'],
   },
   '/announcements': { summary: 'Post notices to all staff or to one branch. Employees see them on the web and in the mobile app.' },
+  '/enquiries': {
+    summary: 'Customer enquiries, who is handling each one, and when to follow up next.',
+    steps: ['Add an enquiry with the customer’s phone number and what they want.', 'Open it to change the status, set the next follow-up or add a note.', 'When someone is away, use “Transfer all” to pass their open enquiries to a colleague who is in, and “Give back” when they return.', 'Board and Deals show the same work in columns: drag a card to move it on.', 'Performance shows results per person: managers see their people, staff see their own.', 'Managers can import and export Excel files and see conversion under Report.'],
+  },
   '/helpdesk': { summary: 'Employees raise questions or issues as tickets; HR replies and closes them here.' },
   '/insights': { summary: 'Automatic alerts on attendance, leave and payroll trends that need attention.' },
 
