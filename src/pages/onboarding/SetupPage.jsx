@@ -55,7 +55,7 @@ export default function SetupPage() {
     gcTime: 0,
   })
 
-  if (initial.isLoading) return <div className="flex min-h-screen items-center justify-center"><Spinner /></div>
+  if (initial.isLoading) return <div className="flex min-h-dvh items-center justify-center"><Spinner /></div>
   if (initial.isError) {
     return (
       <div className="mx-auto max-w-md p-10">
@@ -129,7 +129,7 @@ function SetupForm({ initial, companyName, onDone }) {
   })
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-dvh bg-canvas">
       <header className="border-b border-border bg-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
           <img src={logoFull} alt="PeopleNex HRMS" className="h-8 w-auto" />

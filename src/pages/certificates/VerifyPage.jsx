@@ -32,7 +32,7 @@ export default function VerifyPage() {
   const verifyUrl = `${window.location.origin}/verify?cert=${encodeURIComponent(checked)}`
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-dvh flex-col bg-slate-50">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <img src={logoFull} alt="PeopleNex HRMS" className="h-8 w-auto" />
         <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><ShieldCheck size={14} className="text-blue-600" />Document verification</span>

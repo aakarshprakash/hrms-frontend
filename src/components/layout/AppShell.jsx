@@ -28,7 +28,7 @@ export default function AppShell() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas">
+    <div className="flex h-dvh overflow-hidden bg-canvas">
       <Sidebar open={sidebarOpen} onToggle={() => setSidebarOpen((v) => !v)} />
 
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
