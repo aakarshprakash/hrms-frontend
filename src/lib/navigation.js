@@ -83,6 +83,7 @@ export const SECTIONS = [
         children: [
           { to: '/payroll', label: 'Overview' },
           { to: '/payroll/runs', label: 'Payroll Runs' },
+          { to: '/payroll/salaries', label: 'Staff Salaries', perms: ['payroll.manage'] },
           { to: '/payroll/groups', label: 'Payroll Groups', perms: ['payroll.manage'] },
           { to: '/payroll/payslips', label: 'Payslips' },
           { to: '/payroll/incentives', label: 'Incentives', perms: ['payroll.manage'] },

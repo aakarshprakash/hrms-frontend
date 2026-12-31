@@ -11,6 +11,10 @@ export const salaryApi = {
   updateStructure: (id, data) => api.put(`/salary-structures/${id}`, data),
   deleteStructure: (id) => api.delete(`/salary-structures/${id}`),
 
+  /** A branch's staff with their pay lines, and setting many monthly salaries at once (100 lines at most). */
+  listStaff: (params) => api.get('/staff-salaries', { params }),
+  saveStaff: (data) => api.post('/staff-salaries', data),
+
   listStatutory: (params) => api.get('/statutory-rules', { params }),
   statutoryDefaults: (params) => api.get('/statutory-rules/defaults', { params }),
   createStatutory: (data) => api.post('/statutory-rules', data),
