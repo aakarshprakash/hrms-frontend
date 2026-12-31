@@ -35,6 +35,7 @@ const HolidayPage = lazyPage(() => import('@/pages/shifts/HolidayPage'))
 const ShiftSettingsPage = lazyPage(() => import('@/pages/shifts/ShiftSettingsPage'))
 const OvertimePage = lazyPage(() => import('@/pages/overtime/OvertimePage'))
 const SalaryStructurePage = lazyPage(() => import('@/pages/payroll/SalaryStructurePage'))
+const StaffSalariesPage = lazyPage(() => import('@/pages/payroll/StaffSalariesPage'))
 const PayrollRunPage = lazyPage(() => import('@/pages/payroll/PayrollRunPage'))
 const PayrollRunDetailPage = lazyPage(() => import('@/pages/payroll/PayrollRunDetailPage'))
 const PayslipPage = lazyPage(() => import('@/pages/payroll/PayslipPage'))
@@ -185,6 +186,7 @@ export default function App() {
               <Route path="/payroll" element={<RequirePermission perms={['payroll.view', 'payroll.manage']}><RequireFeature feature="payroll"><PayrollDashboardPage /></RequireFeature></RequirePermission>} />
               <Route path="/payroll/runs" element={<RequirePermission perms={['payroll.view', 'payroll.manage']}><RequireFeature feature="payroll"><PayrollRunPage /></RequireFeature></RequirePermission>} />
               <Route path="/payroll/runs/:id" element={<RequirePermission perms={['payroll.view', 'payroll.manage']}><RequireFeature feature="payroll"><PayrollRunDetailPage /></RequireFeature></RequirePermission>} />
+              <Route path="/payroll/salaries" element={<RequirePermission perms={['payroll.manage']}><RequireFeature feature="payroll"><StaffSalariesPage /></RequireFeature></RequirePermission>} />
               <Route path="/payroll/groups" element={<RequirePermission perms={['payroll.manage']}><RequireFeature feature="payroll"><PayrollGroupsPage /></RequireFeature></RequirePermission>} />
               <Route path="/payroll/incentives" element={<RequirePermission perms={['payroll.manage', 'leaves.approve']}><RequireFeature feature="payroll"><IncentivesPage /></RequireFeature></RequirePermission>} />
               <Route path="/payroll/payslips" element={<RequireFeature feature="payroll"><PayslipPage /></RequireFeature>} />

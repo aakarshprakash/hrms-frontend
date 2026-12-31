@@ -72,6 +72,14 @@ export const PAGE_GUIDES = {
       'Finalise the run to publish payslips and download the bank sheet.',
     ],
   },
+  '/payroll/salaries': {
+    summary: 'Set or revise the monthly salary of many people on one page.',
+    steps: [
+      'Choose the date the salaries start from.',
+      'Type each person’s new monthly salary; it is split into Basic, HRA, conveyance and special allowance for you.',
+      'Save. Anyone you leave blank keeps their current salary.',
+    ],
+  },
   '/payroll/groups': { summary: 'Group employees who are paid on the same cycle or rules.' },
   '/payroll/payslips': { summary: 'Payslips for each month, to view or download as PDF.' },
   '/payroll/incentives': { summary: 'Add sales incentives and other one-off earnings to the next payroll.' },

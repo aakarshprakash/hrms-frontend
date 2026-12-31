@@ -8,7 +8,7 @@ import { useRole } from '@/hooks/useRole'
 import { money, dateLabel, todayISO } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
-import { salaryBreakdown } from '@/lib/salary'
+import { salaryBreakdown, splitGross } from '@/lib/salary'
 import { PageHeader, Card, CardHeader, Button, IconButton, Modal, Field, Input, Select, StatCard, ErrorBanner, EmptyState } from '@/components/ui/kit'
 
 const today = todayISO()
@@ -163,10 +163,7 @@ function AddLineModal({ employee, onClose, onSaved }) {
 function FromGrossModal({ employee, currentGross, onClose, onSaved }) {
   const [form, setForm] = useState({ monthly_gross: currentGross ? Math.round(currentGross) : '', effective_from: today, basic_percent: 50, hra_percent: 40, conveyance: 1600 })
   const gross = Number(form.monthly_gross) || 0
-  const basic = Math.round((gross * form.basic_percent) / 100 / 100) * 100
-  const hra = (basic * form.hra_percent) / 100
-  const conveyance = Math.min(Number(form.conveyance) || 0, Math.max(0, gross - basic - hra))
-  const special = gross - basic - hra - conveyance
+  const { basic, hra, conveyance, special } = splitGross(gross, form)
 
   const save = useMutation({
     mutationFn: () => api.post(`/employees/${employee.id}/salary/from-gross`, form),

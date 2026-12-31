@@ -6,6 +6,14 @@ export function monthlyOf(line, basic, grossBase) {
   return ((c.percentage_of === 'gross' ? grossBase : basic) * Number(line.amount)) / 100
 }
 
+/** How "set from monthly gross" divides a salary. Same sums as SalaryStructureController::restructure; `special` < 0 = refused. */
+export function splitGross(gross, { basic_percent, hra_percent, conveyance }) {
+  const basic = Math.round((gross * basic_percent) / 100 / 100) * 100
+  const hra = (basic * hra_percent) / 100
+  const conv = Math.min(Number(conveyance) || 0, Math.max(0, gross - basic - hra))
+  return { basic, hra, conveyance: conv, special: gross - basic - hra - conv }
+}
+
 /**
  * Splits salary-structure lines into current (with a computed `monthly`), upcoming and past,
  * and totals the current month. `today` is 'YYYY-MM-DD'.
